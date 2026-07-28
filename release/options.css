@@ -1,0 +1,73 @@
+:root {
+  color-scheme: light dark;
+  --fg: #1a1a1a;
+  --muted: #555;
+  --border: #ccc;
+  --accent: #0b57d0;
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fg: #eee;
+    --muted: #aaa;
+    --border: #444;
+    --accent: #8ab4f8;
+  }
+}
+
+body {
+  margin: 0;
+  color: var(--fg);
+  background: transparent;
+}
+
+main {
+  padding: 16px 18px 20px;
+  max-width: 360px;
+}
+
+h1 {
+  font-size: 1.15rem;
+  margin: 0 0 8px;
+  font-weight: 650;
+}
+
+.help {
+  margin: 0 0 16px;
+  font-size: 0.9rem;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 8px 0;
+  cursor: pointer;
+  font-size: 0.95rem;
+}
+
+fieldset {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  margin: 12px 0 0;
+  padding: 8px 12px 12px;
+}
+
+legend {
+  padding: 0 4px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+code {
+  font-size: 0.85em;
+}
+
+.status {
+  margin: 12px 0 0;
+  font-size: 0.85rem;
+  color: var(--accent);
+}

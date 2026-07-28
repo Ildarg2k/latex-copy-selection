@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LaTeX Copy Selection</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <main>
+      <h1>LaTeX Copy Selection</h1>
+      <p class="help">
+        Select text with formulas → Copy (Ctrl+C) → Paste. Choose clipboard target below.
+      </p>
+
+      <label class="row">
+        <input type="checkbox" id="enabled" />
+        <span>Enable extension</span>
+      </label>
+
+      <fieldset>
+        <legend>Clipboard target</legend>
+        <label class="row">
+          <input type="radio" name="clipboardMode" value="latex" />
+          <span
+            ><strong>Markdown / LaTeX</strong> — Obsidian, Overleaf (<code>$...$</code> in plain
+            text)</span
+          >
+        </label>
+        <label class="row">
+          <input type="radio" name="clipboardMode" value="rich" />
+          <span
+            ><strong>Rich / Office</strong> — LibreOffice, Word-like (browser copy, no LaTeX
+            rewrite)</span
+          >
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Delimiter style</legend>
+        <label class="row">
+          <input type="radio" name="delimiterStyle" value="dollar" />
+          <span><code>$...$</code> / <code>$$...$$</code></span>
+        </label>
+        <label class="row">
+          <input type="radio" name="delimiterStyle" value="parens" />
+          <span><code>\(...\)</code> / <code>\[...\]</code></span>
+        </label>
+      </fieldset>
+
+      <p id="status" class="status" hidden>Saved</p>
+    </main>
+    <script src="options.js"></script>
+  </body>
+</html>
