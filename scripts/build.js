@@ -50,12 +50,13 @@ writeFileSync(
       version: '1.0.0',
       description:
         'Copy text selections with KaTeX/MathJax formulas as portable LaTeX ($...$ / $$...$$).',
-      permissions: ['storage'],
+      permissions: ['storage', 'activeTab'],
       background: {
         service_worker: 'sw.js',
       },
       action: {
         default_title: 'LaTeX Copy Selection',
+        default_popup: 'options.html',
         default_icon: {
           '16': 'icons/icon16.png',
           '32': 'icons/icon32.png',
@@ -117,8 +118,8 @@ writeFileSync(
     '3. «Загрузить распакованное расширение» / Load unpacked',
     '4. Выберите ЭТУ папку (где лежит manifest.json)',
     '',
-    'Использование: выделить текст с формулами → Ctrl+C → вставить.',
-    'Параметры: значок расширения на панели.',
+    'Использование: выделить текст с формулами → значок расширения → Copy',
+    '(или Ctrl+C) → вставить.',
     '',
   ].join('\n')
 );

@@ -24,7 +24,9 @@ body {
 
 main {
   padding: 16px 18px 20px;
+  width: 320px;
   max-width: 360px;
+  box-sizing: border-box;
 }
 
 h1 {
@@ -34,10 +36,54 @@ h1 {
 }
 
 .help {
-  margin: 0 0 16px;
+  margin: 0 0 12px;
   font-size: 0.9rem;
   color: var(--muted);
   line-height: 1.4;
+}
+
+.copy-btn {
+  display: block;
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 10px 14px;
+  border: none;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.copy-btn:hover {
+  filter: brightness(1.05);
+}
+
+.copy-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.copy-status {
+  margin: 0 0 12px;
+  font-size: 0.85rem;
+  color: var(--accent);
+}
+
+.copy-status[data-kind='err'] {
+  color: #c5221f;
+}
+
+@media (prefers-color-scheme: dark) {
+  .copy-btn {
+    color: #0b1f44;
+  }
+
+  .copy-status[data-kind='err'] {
+    color: #f28b82;
+  }
 }
 
 .row {

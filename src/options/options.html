@@ -10,8 +10,12 @@
     <main>
       <h1>LaTeX Copy Selection</h1>
       <p class="help">
-        Select text with formulas → Copy (Ctrl+C) → Paste. Choose clipboard target below.
+        Select text with formulas, then click <strong>Copy</strong> (or press Ctrl+C) and paste
+        where you need it.
       </p>
+
+      <button type="button" id="copyBtn" class="copy-btn">Copy selection</button>
+      <p id="copyStatus" class="copy-status" hidden></p>
 
       <label class="row">
         <input type="checkbox" id="enabled" />

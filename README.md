@@ -2,7 +2,7 @@
 
 Chrome **Manifest V3** extension that rewrites the **current text selection** on copy so KaTeX / MathJax / TeX-like markup becomes portable LaTeX in the clipboard.
 
-**Select a paragraph → Ctrl+C → paste** into Obsidian, Markdown, Overleaf, or similar — prose plus `$inline$` / `$$display$$` (or `\(...\)` / `\[...\]`).
+**Select a paragraph → Copy (toolbar button or Ctrl+C) → paste** into Obsidian, Markdown, Overleaf, or similar — prose plus `$inline$` / `$$display$$` (or `\(...\)` / `\[...\]`).
 
 This is **not** a hover-and-click single-formula tool.
 
@@ -25,15 +25,16 @@ npm run build   # writes dist/ and packs release/
 
 1. Open any page that renders math with KaTeX, MathJax, or `data-latex` / `data-tex` / `data-math` attributes.
 2. Select text that includes formulas.
-3. Copy with **Ctrl+C** / **Cmd+C** (or the context-menu Copy command).
+3. Copy with the extension popup **Copy selection** button, or **Ctrl+C** / **Cmd+C**.
 4. Paste elsewhere — formulas appear as LaTeX delimiters.
 
-If the selection has no recognized math, the browser’s normal copy is left unchanged.
+If the selection has no recognized math, plain text is copied (popup) / the browser’s normal copy is left unchanged (Ctrl+C).
 
 ### Options
 
-Click the extension icon (or right‑click the icon → **Options**):
+Click the extension icon for the popup:
 
+- **Copy selection** — copy the current page selection to the clipboard (mouse-friendly)
 - **Enable extension** — global on/off
 - **Clipboard target**
   - **Markdown / LaTeX** (default) — rewrite copy to `$...$` for Obsidian / Overleaf
