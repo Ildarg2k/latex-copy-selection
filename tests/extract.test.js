@@ -2,11 +2,12 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { cleanupText } from '../src/lib/cleanup.js';
+import { cleanupText, plainTextToClipboardHtml } from '../src/lib/cleanup.js';
 import { stripEquationTags, wrapLatex } from '../src/lib/delimiters.js';
 import { rewriteMathInPlace, selectionHasMath } from '../src/lib/extract.js';
 import { buildClipboardFromSelection, serializePlain } from '../src/lib/selection.js';
-import { normalizeClipboardMode } from '../src/lib/settings.js';
+import { buildLatexPayload, buildRichPayload } from '../src/lib/copy-payload.js';
+import { normalizeClipboardMode, isAllowCopyHost, normalizeAllowCopyHosts, withAllowCopyHost } from '../src/lib/settings.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -136,27 +137,108 @@ describe('cleanup', () => {
   it('cleanupText removes ZWSP and collapses NBSP noise', () => {
     expect(cleanupText('a\u200b b\u00a0\u00a0c')).toBe('a b c');
   });
+
+  it('cleanupText collapses all newlines from math chrome', () => {
+    expect(cleanupText('равен\n7\n, высота')).toBe('равен 7 , высота');
+    expect(cleanupText('равен\n\n$7$, высота\n\n$6$\n\n.')).toBe(
+      'равен $7$, высота $6$ .'
+    );
+    expect(cleanupText('para one\n\npara two')).toBe('para one para two');
+  });
 });
 
 describe('clipboard dual formats', () => {
-  it('plain is LaTeX while html keeps KaTeX structure', () => {
+  it('plain is LaTeX; html has rewritten math without katex chrome', () => {
     const root = loadFixture('katex-inline.html');
     const payload = buildClipboardFromSelection({ root, style: 'dollar' });
     expect(payload).not.toBeNull();
     expect(payload.plain).toContain('$x=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}$');
     expect(payload.plain).not.toContain('class="katex"');
-    expect(payload.html).toContain('katex');
-    expect(payload.html).toMatch(/annotation[^>]*encoding=["']application\/x-tex["']/);
-    expect(payload.html).not.toContain('$x=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}$');
+    expect(payload.plain).not.toMatch(/\n/);
+    expect(payload.html).not.toContain('class="katex"');
+    expect(payload.html).not.toContain('katex-mathml');
+    expect(payload.html).toContain('$x=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}$');
+    expect(payload.html).toContain('The quadratic formula is');
   });
 
-  it('display KaTeX: plain uses $$ and html keeps katex-display', () => {
+  it('display KaTeX: plain and html use $$', () => {
     const root = loadFixture('katex-display.html');
     const payload = buildClipboardFromSelection({ root });
     expect(payload).not.toBeNull();
     expect(payload.plain).toContain('$$E=mc^2$$');
-    expect(payload.html).toContain('katex-display');
-    expect(payload.html).toContain('E=mc^2');
+    expect(payload.html).toContain('$$E=mc^2$$');
+    expect(payload.html).not.toContain('katex-display');
+  });
+
+  it('Stepik .math-tex with annotation whitespace stays one line', () => {
+    const root = loadFixture('stepik-math-tex.html');
+    const payload = buildClipboardFromSelection({ root, style: 'dollar' });
+    expect(payload).not.toBeNull();
+    expect(payload.plain).toContain('$7$');
+    expect(payload.plain).toContain('$6$');
+    expect(payload.plain).not.toMatch(/\n/);
+    expect(payload.plain).toMatch(
+      /равна \$7\$, высота равна \$6\$\. Найдите/
+    );
+    expect(payload.html).not.toContain('math-tex');
+    expect(payload.html).not.toContain('class="katex"');
+  });
+
+  it('keeps images in html while rewriting math to $...$', () => {
+    const root = loadFixture('katex-with-img.html');
+    const payload = buildClipboardFromSelection({ root, style: 'dollar' });
+    expect(payload).not.toBeNull();
+    expect(payload.plain).toContain('$a+b$');
+    expect(payload.plain).toContain('See the figure');
+    expect(payload.html).toContain('<img');
+    expect(payload.html).toContain('https://example.com/fig.png');
+    expect(payload.html).toContain('$a+b$');
+    expect(payload.html).not.toContain('class="katex"');
+  });
+});
+
+describe('copy payload ownership', () => {
+  it('prose-only soft-lock becomes cleaned plain/html without tail', () => {
+    const raw = loadFixture('stepik-softlock.html').innerText;
+    const plain = cleanupText(raw);
+    const html = plainTextToClipboardHtml(plain);
+    expect(plain).not.toMatch(/откройте/i);
+    expect(plain).not.toMatch(/stepik\.org\/lesson/);
+    expect(plain).toContain('real text stays');
+    expect(html).not.toMatch(/откройте/i);
+    expect(html).toContain('real text stays');
+  });
+
+  it('prose-only latex payload uses cachedPlain when no math', () => {
+    const root = loadFixture('prose-only.html');
+    expect(buildClipboardFromSelection({ root })).toBeNull();
+
+    const payload = buildLatexPayload({
+      cachedPlain: root.innerText,
+      cachedFrag: null,
+    });
+    expect(payload).not.toBeNull();
+    expect(payload.plain).toContain('Just a normal paragraph');
+    expect(payload.plain).not.toMatch(/\n/);
+    expect(payload.html).toContain('Just a normal paragraph');
+  });
+
+  it('prose-only falls back to cachedPlain when live toString is empty', () => {
+    const payload = buildLatexPayload({
+      cachedPlain: 'cached prose without math',
+      cachedFrag: null,
+    });
+    expect(payload).not.toBeNull();
+    expect(payload.plain).toBe('cached prose without math');
+  });
+
+  it('rich prose-only uses cache when no live selection', () => {
+    const payload = buildRichPayload({
+      cachedPlain: 'rich prose text',
+      cachedFrag: null,
+    });
+    expect(payload).not.toBeNull();
+    expect(payload.plain).toBe('rich prose text');
   });
 });
 
@@ -166,5 +248,31 @@ describe('clipboardMode', () => {
     expect(normalizeClipboardMode('latex')).toBe('latex');
     expect(normalizeClipboardMode(undefined)).toBe('latex');
     expect(normalizeClipboardMode('nope')).toBe('latex');
+  });
+});
+
+describe('allow-copy CSS', () => {
+  it('forces user-select on all elements including inputs', async () => {
+    const { STYLE_CSS } = await import('../src/lib/allow-copy.js');
+    expect(STYLE_CSS).toMatch(/html,\s*body,\s*\*/);
+    expect(STYLE_CSS).toMatch(/user-select:\s*text\s*!important/);
+    expect(STYLE_CSS).not.toMatch(/:not\(input\)/);
+  });
+});
+
+describe('allowCopyHosts', () => {
+  it('normalizes hosts and checks membership', () => {
+    expect(normalizeAllowCopyHosts([' Example.COM ', 'example.com', 1, ''])).toEqual([
+      'example.com',
+    ]);
+    expect(isAllowCopyHost(['example.com'], 'Example.com')).toBe(true);
+    expect(isAllowCopyHost(['example.com'], 'other.com')).toBe(false);
+    expect(isAllowCopyHost(['example.com'], '')).toBe(false);
+  });
+
+  it('adds and removes hosts', () => {
+    expect(withAllowCopyHost([], 'Stepik.org', true)).toEqual(['stepik.org']);
+    expect(withAllowCopyHost(['stepik.org'], 'stepik.org', false)).toEqual([]);
+    expect(withAllowCopyHost(['a.com'], 'b.com', true)).toEqual(['a.com', 'b.com']);
   });
 });

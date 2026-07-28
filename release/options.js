@@ -3,10 +3,41 @@
   var DEFAULT_SETTINGS = {
     enabled: true,
     delimiterStyle: "dollar",
-    clipboardMode: "latex"
+    clipboardMode: "latex",
+    allowCopyHosts: []
   };
   function normalizeClipboardMode(value) {
     return value === "rich" ? "rich" : "latex";
+  }
+  function normalizeAllowCopyHosts(value) {
+    if (!Array.isArray(value)) return [];
+    const out = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (const item of value) {
+      if (typeof item !== "string") continue;
+      const host = item.trim().toLowerCase();
+      if (!host || seen.has(host)) continue;
+      seen.add(host);
+      out.push(host);
+    }
+    return out;
+  }
+  function normalizeHost(host) {
+    if (!host || typeof host !== "string") return "";
+    return host.trim().toLowerCase();
+  }
+  function isAllowCopyHost(hosts, host) {
+    const h = normalizeHost(host);
+    if (!h) return false;
+    return normalizeAllowCopyHosts(hosts).includes(h);
+  }
+  function withAllowCopyHost(hosts, host, on) {
+    const h = normalizeHost(host);
+    if (!h) return normalizeAllowCopyHosts(hosts);
+    const set = new Set(normalizeAllowCopyHosts(hosts));
+    if (on) set.add(h);
+    else set.delete(h);
+    return [...set].sort();
   }
   async function loadSettings() {
     try {
@@ -14,20 +45,39 @@
       return {
         enabled: raw.enabled !== false,
         delimiterStyle: raw.delimiterStyle === "parens" ? "parens" : "dollar",
-        clipboardMode: normalizeClipboardMode(raw.clipboardMode)
+        clipboardMode: normalizeClipboardMode(raw.clipboardMode),
+        allowCopyHosts: normalizeAllowCopyHosts(raw.allowCopyHosts)
       };
     } catch {
-      return { ...DEFAULT_SETTINGS };
+      return { ...DEFAULT_SETTINGS, allowCopyHosts: [] };
     }
   }
   async function saveSettings(patch) {
-    await chrome.storage.sync.set(patch);
+    const next = { ...patch };
+    if (patch.allowCopyHosts !== void 0) {
+      next.allowCopyHosts = normalizeAllowCopyHosts(patch.allowCopyHosts);
+    }
+    await chrome.storage.sync.set(next);
+  }
+  async function setAllowCopyHost(host, on) {
+    const s = await loadSettings();
+    const allowCopyHosts = withAllowCopyHost(s.allowCopyHosts, host, on);
+    await saveSettings({ allowCopyHosts });
+    return allowCopyHosts;
   }
 
   // src/options/options.js
   var enabledEl = (
     /** @type {HTMLInputElement} */
     document.getElementById("enabled")
+  );
+  var allowCopyEl = (
+    /** @type {HTMLInputElement} */
+    document.getElementById("allowCopy")
+  );
+  var allowCopyHostEl = (
+    /** @type {HTMLElement} */
+    document.getElementById("allowCopyHost")
   );
   var statusEl = (
     /** @type {HTMLElement} */
@@ -41,6 +91,7 @@
     /** @type {HTMLElement} */
     document.getElementById("copyStatus")
   );
+  var currentHost = "";
   function showSaved() {
     statusEl.hidden = false;
     clearTimeout(showSaved._t);
@@ -63,6 +114,16 @@
       document.querySelector(`input[name="${name}"][value="${value}"]`)
     );
     if (radio) radio.checked = true;
+  }
+  function hostFromUrl(url) {
+    if (!url) return "";
+    try {
+      const u = new URL(url);
+      if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+      return u.hostname.toLowerCase();
+    } catch {
+      return "";
+    }
   }
   async function writeClipboard(plain, html) {
     if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
@@ -106,14 +167,36 @@
       copyBtn.disabled = false;
     }
   }
+  function syncAllowCopyUi(s) {
+    if (!currentHost) {
+      allowCopyEl.checked = false;
+      allowCopyEl.disabled = true;
+      allowCopyHostEl.textContent = "Open an http(s) page to enable";
+      return;
+    }
+    allowCopyEl.disabled = false;
+    allowCopyHostEl.textContent = currentHost;
+    allowCopyEl.checked = isAllowCopyHost(s.allowCopyHosts, currentHost);
+  }
   async function hydrate() {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    currentHost = hostFromUrl(tab?.url);
     const s = await loadSettings();
     enabledEl.checked = s.enabled;
     checkRadio("clipboardMode", s.clipboardMode);
     checkRadio("delimiterStyle", s.delimiterStyle);
+    syncAllowCopyUi(s);
   }
   enabledEl.addEventListener("change", async () => {
     await saveSettings({ enabled: enabledEl.checked });
+    showSaved();
+  });
+  allowCopyEl.addEventListener("change", async () => {
+    if (!currentHost) {
+      allowCopyEl.checked = false;
+      return;
+    }
+    await setAllowCopyHost(currentHost, allowCopyEl.checked);
     showSaved();
   });
   for (const radio of document.querySelectorAll('input[name="clipboardMode"]')) {
@@ -151,5 +234,6 @@
     enabledEl.checked = DEFAULT_SETTINGS.enabled;
     checkRadio("clipboardMode", DEFAULT_SETTINGS.clipboardMode);
     checkRadio("delimiterStyle", DEFAULT_SETTINGS.delimiterStyle);
+    syncAllowCopyUi({ ...DEFAULT_SETTINGS, allowCopyHosts: [] });
   });
 })();

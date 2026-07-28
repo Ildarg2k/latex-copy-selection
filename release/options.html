@@ -10,16 +10,31 @@
     <main>
       <h1>LaTeX Copy Selection</h1>
       <p class="help">
-        Select text with formulas, then click <strong>Copy</strong> (or press Ctrl+C) and paste
-        where you need it.
+        Select text with formulas, then click <strong>Copy</strong>. Optionally turn on
+        <strong>Allow Ctrl+C</strong> for keyboard copy.
       </p>
 
       <button type="button" id="copyBtn" class="copy-btn">Copy selection</button>
       <p id="copyStatus" class="copy-status" hidden></p>
 
-      <label class="row">
-        <input type="checkbox" id="enabled" />
-        <span>Enable extension</span>
+      <label class="switch-row">
+        <span class="switch-text">
+          <strong>Allow copy on this site</strong>
+          <span id="allowCopyHost" class="host-label"></span>
+        </span>
+        <input type="checkbox" id="allowCopy" class="switch-input" />
+        <span class="switch-ui" aria-hidden="true"></span>
+      </label>
+
+      <label class="switch-row">
+        <span class="switch-text">
+          <strong>Allow Ctrl+C</strong>
+          <span class="host-label"
+            >Put selection on the clipboard when you press Ctrl+C or Cmd+C</span
+          >
+        </span>
+        <input type="checkbox" id="enabled" class="switch-input" />
+        <span class="switch-ui" aria-hidden="true"></span>
       </label>
 
       <fieldset>
@@ -34,8 +49,8 @@
         <label class="row">
           <input type="radio" name="clipboardMode" value="rich" />
           <span
-            ><strong>Rich / Office</strong> — LibreOffice, Word-like (browser copy, no LaTeX
-            rewrite)</span
+            ><strong>Rich / Office</strong> — LibreOffice, Word-like (no LaTeX rewrite; still
+            selection-only)</span
           >
         </label>
       </fieldset>

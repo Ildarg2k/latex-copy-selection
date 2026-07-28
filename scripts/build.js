@@ -41,16 +41,19 @@ const releaseDir = 'release';
 rmSync(releaseDir, { recursive: true, force: true });
 mkdirSync(join(releaseDir, 'icons'), { recursive: true });
 
+const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
+const version = typeof pkg.version === 'string' ? pkg.version : '0.0.0';
+
 writeFileSync(
   join(releaseDir, 'manifest.json'),
   JSON.stringify(
     {
       manifest_version: 3,
       name: 'LaTeX Copy Selection',
-      version: '1.0.0',
+      version,
       description:
         'Copy text selections with KaTeX/MathJax formulas as portable LaTeX ($...$ / $$...$$).',
-      permissions: ['storage', 'activeTab'],
+      permissions: ['storage', 'activeTab', 'tabs'],
       background: {
         service_worker: 'sw.js',
       },
@@ -71,7 +74,7 @@ writeFileSync(
         {
           matches: ['<all_urls>'],
           js: ['content.js'],
-          run_at: 'document_idle',
+          run_at: 'document_start',
           all_frames: true,
         },
       ],

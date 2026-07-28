@@ -50,10 +50,7 @@ Before submitting, Load unpacked `release/` once more and smoke-test copy on a K
 
 ### Version bumps
 
-Before each Store update, increment `"version"` in:
-
-- [`src` build path](../scripts/build.js) writes release `manifest.json` with a fixed version today — keep Store ZIP version in sync with the version field inside `release/manifest.json` after build.
-- Prefer bumping the version in [`scripts/build.js`](../scripts/build.js) (release manifest) and root [`package.json`](../package.json) together when you cut a release.
+Before each Store update, increment `"version"` in [`package.json`](../package.json) (and keep root [`manifest.json`](../manifest.json) in sync). Then run `npm run build` — [`scripts/build.js`](../scripts/build.js) copies that version into `release/manifest.json`. Ship the ZIP from `release/`.
 
 ## Developer Dashboard steps
 

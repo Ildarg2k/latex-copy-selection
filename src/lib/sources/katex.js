@@ -16,7 +16,7 @@ export function texFromAnnotation(root) {
       enc === 'application/x-latex' ||
       enc === 'text/x-tex'
     ) {
-      const tex = (ann.textContent || '').trim();
+      const tex = (ann.textContent || '').replace(/\s+/g, ' ').trim();
       if (tex) return tex;
     }
   }
@@ -34,11 +34,13 @@ export function isOutermostMatch(el, selector) {
 }
 
 /**
- * Prefer display wrapper when present.
+ * Prefer Stepik `.math-tex` / display wrapper when present.
  * @param {Element} katexEl
  * @returns {Element}
  */
 export function katexReplaceRoot(katexEl) {
+  const mathTex = katexEl.closest('.math-tex');
+  if (mathTex) return mathTex;
   const display = katexEl.closest('.katex-display');
   return display || katexEl;
 }

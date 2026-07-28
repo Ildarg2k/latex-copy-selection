@@ -1,6 +1,6 @@
 # Privacy Policy — LaTeX Copy Selection
 
-**Last updated:** 2026-07-27
+**Last updated:** 2026-07-29
 
 This policy describes how the Chrome extension **LaTeX Copy Selection** handles data.
 
@@ -17,9 +17,10 @@ Using Chrome’s `chrome.storage.sync` (synced with your Google account if Chrom
 
 | Key | Purpose |
 | --- | --- |
-| `enabled` | Whether rewriting on copy is on |
-| `clipboardMode` | `latex` (Markdown) or `rich` (Office / pass-through) |
+| `enabled` | Whether **Allow Ctrl+C** is on (popup Copy always rewrites the selection) |
+| `clipboardMode` | `latex` (Markdown) or `rich` (Office / no LaTeX rewrite) |
 | `delimiterStyle` | `$…$` / `$$…$$` or `\(...\)` / `\[…\]` |
+| `allowCopyHosts` | Hostnames where selection / right-click unlock is enabled (may temporarily mark disabled text fields readonly for copying) |
 
 These values never leave Chrome’s storage APIs except as Chrome Sync already does for your browser profile. The extension itself does **not** upload them to any developer-operated server.
 
@@ -31,14 +32,15 @@ When you press Copy and the extension is enabled in **Markdown / LaTeX** mode:
 2. If KaTeX / MathJax / MathML / `data-*` TeX sources are found, it rewrites clipboard payloads **locally**.
 3. Clipboard contents stay on your device / OS clipboard. The extension does not send selections to a server.
 
-In **Rich / Office** mode (or when disabled), the extension does not rewrite the clipboard.
+In **Rich / Office** mode, or when **Allow Ctrl+C** is off (keyboard only), the extension does not rewrite keyboard copy. The popup **Copy selection** button still builds a local clipboard payload from the current selection.
 
 ## Permissions
 
 | Permission / access | Why |
 | --- | --- |
 | `storage` | Save the preferences listed above |
-| Content scripts on `<all_urls>` | Run only to handle the `copy` event on pages where you browse; no browsing-history collection |
+| `activeTab` / `tabs` | Read the active tab URL hostname for per-site allow-copy and the toolbar badge |
+| Content scripts on `<all_urls>` | Handle copy / optional allow-copy unlock on pages you browse; no browsing-history collection |
 
 ## Third parties
 

@@ -28,17 +28,18 @@ npm run build   # writes dist/ and packs release/
 3. Copy with the extension popup **Copy selection** button, or **Ctrl+C** / **Cmd+C**.
 4. Paste elsewhere — formulas appear as LaTeX delimiters.
 
-If the selection has no recognized math, plain text is copied (popup) / the browser’s normal copy is left unchanged (Ctrl+C).
+If the selection has no recognized math, cleaned selection text is still copied (both popup and Ctrl+C) so sites cannot append attribution tails.
 
 ### Options
 
 Click the extension icon for the popup:
 
-- **Copy selection** — copy the current page selection to the clipboard (mouse-friendly)
-- **Enable extension** — global on/off
+- **Copy selection** — copy the current selection (always available; closes popup on success)
+- **Allow copy on this site** — unlock selection / right-click on this hostname (like [Allow Copy +](https://chromewebstore.google.com/detail/allow-copy-+/ajhbdcgfhlhhmocddefknjjkejcfpbnj)); also lets you copy values from disabled text/number fields (e.g. Stepik quiz answers). Green `ON` badge when active. Not for Canvas / Google Docs.
+- **Allow Ctrl+C** — when on, Ctrl+C / Cmd+C puts the selection on the clipboard the same way as the button; when off, keyboard copy is the browser default
 - **Clipboard target**
-  - **Markdown / LaTeX** (default) — rewrite copy to `$...$` for Obsidian / Overleaf
-  - **Rich / Office** — do not rewrite; same as Chrome copy (LibreOffice / Word-like)
+  - **Markdown / LaTeX** (default) — selection as `$...$` prose in both plain and HTML clipboard parts (images in the selection are kept in HTML)
+  - **Rich / Office** — no LaTeX rewrite; original selection HTML (LibreOffice / Word-like), still without site injection
 - **Delimiter style** — `$...$` / `$$...$$` (default) or `\(...\)` / `\[...\]`
 
 ## Supported sources (v1)
@@ -71,13 +72,15 @@ npm test          # unit tests on HTML fixtures
 npm run build     # bundle → dist/ and pack release/
 ```
 
+Release `manifest.json` version is taken from [`package.json`](package.json) — bump that field for each shipped build.
+
 ## Privacy
 
 See **[docs/PRIVACY.md](docs/PRIVACY.md)** for the full policy. Short version:
 
 - No telemetry, analytics, or accounts.
 - No remote code fetch for core logic.
-- Only permission: `storage` (sync settings: enabled, clipboard mode, delimiter style).
+- Permissions: `storage` (settings including per-site allow-copy hosts), `activeTab`, `tabs` (hostname + badge for allow-copy).
 - Content script runs on pages you visit solely to rewrite **your** copy event when math is selected.
 
 ## FAQ
@@ -86,10 +89,10 @@ See **[docs/PRIVACY.md](docs/PRIVACY.md)** for the full policy. Short version:
 Those editors keep equations in proprietary formats (out of MVP). This extension targets web pages that expose TeX in the DOM (KaTeX/MathJax/data attributes).
 
 **Nothing changed when I copied.**  
-Either the selection had no recognized math, the page doesn’t store TeX source, or the extension is disabled in Options.
+Either the selection had no recognized math, the page doesn’t store TeX source, or **Allow Ctrl+C** is off (popup **Copy selection** still works). For locked pages / disabled answer fields, turn on **Allow copy on this site**.
 
 **LibreOffice / Word pastes raw `$...$` instead of equations.**  
-LibreOffice’s normal Ctrl+V often prefers `text/plain`. In **Markdown / LaTeX** mode that plain text *is* `$...$`, so Writer cannot parse native equations. Switch Options → **Clipboard target → Rich / Office** (browser copy, no rewrite), or temporarily disable the extension. One Ctrl+V cannot serve both Obsidian-LaTeX and Office-native math when Writer reads plain text first.
+LibreOffice’s normal Ctrl+V often prefers `text/plain`. In **Markdown / LaTeX** mode that plain text *is* `$...$`, so Writer cannot parse native equations. Switch Options → **Clipboard target → Rich / Office** (original HTML, no LaTeX rewrite), or temporarily disable the extension. One Ctrl+V cannot serve both Obsidian-LaTeX and Office-native math when Writer reads plain text first.
 
 **Telegram?**  
 Copy from a math webpage in Chrome (**Markdown / LaTeX** mode) → paste into Telegram Desktop / mobile. The clipboard already has `$...$` / `$$...$$`, which modern Telegram rich/math editors can render. No Telegram-specific code. Caveats: client must support math in that chat; exotic TeX may not render; copying *from* Telegram Desktop is outside the extension (native app).

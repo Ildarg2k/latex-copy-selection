@@ -1,11 +1,224 @@
 (() => {
+  // src/lib/allow-copy.js
+  var STYLE_ID = "lcs-allow-copy-style";
+  var WAS_DISABLED_ATTR = "data-lcs-was-disabled";
+  var HANDLER_EVENTS = (
+    /** @type {const} */
+    [
+      "selectstart",
+      "contextmenu",
+      "dragstart"
+    ]
+  );
+  var CLIPBOARD_EVENTS = (
+    /** @type {const} */
+    ["copy", "cut"]
+  );
+  var INLINE_PROPS = ["oncontextmenu", "onselectstart", "oncopy", "oncut", "ondragstart"];
+  var COPYABLE_INPUT_TYPES = /* @__PURE__ */ new Set([
+    "",
+    "text",
+    "search",
+    "number",
+    "email",
+    "url",
+    "tel",
+    "password"
+  ]);
+  var STYLE_CSS = `
+html, body, *, *::before, *::after {
+  -webkit-user-select: text !important;
+  user-select: text !important;
+}
+[unselectable] {
+  -webkit-user-select: text !important;
+  user-select: text !important;
+}
+`.trim();
+  var active = false;
+  var unlockClipboard = false;
+  var observer = null;
+  function unlockHandler(e) {
+    e.stopPropagation();
+  }
+  function isCopyableTextControl(el) {
+    if (el instanceof HTMLTextAreaElement) return true;
+    if (!(el instanceof HTMLInputElement)) return false;
+    const t = String(el.getAttribute("type") ?? el.type ?? "text").toLowerCase();
+    return COPYABLE_INPUT_TYPES.has(t);
+  }
+  function unlockDisabledTextControl(el) {
+    if (!isCopyableTextControl(el)) return;
+    const control = (
+      /** @type {HTMLInputElement | HTMLTextAreaElement} */
+      el
+    );
+    if (!(control.disabled || control.hasAttribute("disabled"))) return;
+    control.removeAttribute("disabled");
+    control.disabled = false;
+    control.setAttribute("readonly", "");
+    control.readOnly = true;
+    control.setAttribute(WAS_DISABLED_ATTR, "1");
+  }
+  function unlockDisabledTextControlsIn(root) {
+    if (root instanceof Element && isCopyableTextControl(root)) {
+      unlockDisabledTextControl(root);
+    }
+    const scope = (
+      /** @type {ParentNode} */
+      root
+    );
+    if (typeof scope.querySelectorAll !== "function") return;
+    for (const el of scope.querySelectorAll("input, textarea")) {
+      unlockDisabledTextControl(el);
+    }
+  }
+  function restoreDisabledTextControls() {
+    if (typeof document === "undefined") return;
+    for (const el of document.querySelectorAll(`[${WAS_DISABLED_ATTR}]`)) {
+      const control = (
+        /** @type {HTMLInputElement | HTMLTextAreaElement} */
+        el
+      );
+      control.removeAttribute(WAS_DISABLED_ATTR);
+      control.removeAttribute("readonly");
+      control.readOnly = false;
+      control.setAttribute("disabled", "");
+      control.disabled = true;
+    }
+  }
+  function clearInlineHandlers(node) {
+    for (const prop of INLINE_PROPS) {
+      if (node instanceof Element && node.hasAttribute(prop)) {
+        node.removeAttribute(prop);
+      }
+      try {
+        node[prop] = null;
+      } catch {
+      }
+    }
+  }
+  function clearRootHandlers() {
+    clearInlineHandlers(document);
+    if (document.documentElement) clearInlineHandlers(document.documentElement);
+    if (document.body) clearInlineHandlers(document.body);
+  }
+  function injectStyle() {
+    if (document.getElementById(STYLE_ID)) return;
+    const style = document.createElement("style");
+    style.id = STYLE_ID;
+    style.textContent = STYLE_CSS;
+    const parent = document.documentElement || document.head || document.body;
+    if (parent) parent.appendChild(style);
+  }
+  function removeStyle() {
+    document.getElementById(STYLE_ID)?.remove();
+  }
+  function addSelectionListeners() {
+    for (const type of HANDLER_EVENTS) {
+      document.addEventListener(type, unlockHandler, true);
+      window.addEventListener(type, unlockHandler, true);
+    }
+  }
+  function removeSelectionListeners() {
+    for (const type of HANDLER_EVENTS) {
+      document.removeEventListener(type, unlockHandler, true);
+      window.removeEventListener(type, unlockHandler, true);
+    }
+  }
+  function addClipboardListeners() {
+    for (const type of CLIPBOARD_EVENTS) {
+      document.addEventListener(type, unlockHandler, true);
+      window.addEventListener(type, unlockHandler, true);
+    }
+  }
+  function removeClipboardListeners() {
+    for (const type of CLIPBOARD_EVENTS) {
+      document.removeEventListener(type, unlockHandler, true);
+      window.removeEventListener(type, unlockHandler, true);
+    }
+  }
+  function syncClipboardUnlock(want) {
+    if (want === unlockClipboard) return;
+    if (unlockClipboard) removeClipboardListeners();
+    unlockClipboard = want;
+    if (unlockClipboard) addClipboardListeners();
+  }
+  function startObserver() {
+    if (observer || !document.documentElement) return;
+    observer = new MutationObserver((mutations) => {
+      for (const m of mutations) {
+        if (m.type === "attributes" && m.target instanceof Element) {
+          if (m.attributeName === "disabled") {
+            unlockDisabledTextControl(m.target);
+          } else {
+            clearInlineHandlers(m.target);
+          }
+          continue;
+        }
+        for (const node of m.addedNodes) {
+          if (!(node instanceof Element)) continue;
+          clearInlineHandlers(node);
+          unlockDisabledTextControlsIn(node);
+          for (const el of node.querySelectorAll("*")) {
+            for (const prop of INLINE_PROPS) {
+              if (el.hasAttribute(prop)) {
+                clearInlineHandlers(el);
+                break;
+              }
+            }
+          }
+        }
+      }
+    });
+    observer.observe(document.documentElement, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: [...INLINE_PROPS, "disabled"]
+    });
+  }
+  function stopObserver() {
+    observer?.disconnect();
+    observer = null;
+  }
+  function setAllowCopyActive(on, { unlockClipboard: wantClip = false } = {}) {
+    if (on) {
+      if (active) {
+        clearRootHandlers();
+        unlockDisabledTextControlsIn(document);
+        syncClipboardUnlock(wantClip);
+        return;
+      }
+      active = true;
+      injectStyle();
+      clearRootHandlers();
+      unlockDisabledTextControlsIn(document);
+      addSelectionListeners();
+      syncClipboardUnlock(wantClip);
+      startObserver();
+      return;
+    }
+    if (!active) return;
+    active = false;
+    removeSelectionListeners();
+    syncClipboardUnlock(false);
+    stopObserver();
+    restoreDisabledTextControls();
+    removeStyle();
+  }
+
   // src/lib/cleanup.js
   function cleanupText(text) {
     let t = cleanupSoftLockAndZwsp(String(text ?? ""));
     t = t.replace(/\u00a0/g, " ");
-    t = t.replace(/[ \t]+\n/g, "\n").replace(/\n[ \t]+/g, "\n");
+    t = t.replace(/\n+/g, " ");
     t = t.replace(/[ \t]{2,}/g, " ");
     return t.trim();
+  }
+  function plainTextToClipboardHtml(plain) {
+    const esc = String(plain ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    return esc.replace(/\n+/g, "<br>");
   }
   function cleanupSoftLockAndZwsp(text) {
     let t = String(text ?? "");
@@ -74,6 +287,23 @@
     }
   }
 
+  // src/lib/form-copy.js
+  function getFormControlCopyText(doc = typeof document !== "undefined" ? document : null) {
+    if (!doc) return "";
+    const el = doc.activeElement;
+    if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
+      return "";
+    }
+    try {
+      const { value, selectionStart: a, selectionEnd: b } = el;
+      if (typeof a === "number" && typeof b === "number" && b > a) {
+        return value.slice(a, b);
+      }
+    } catch {
+    }
+    return "";
+  }
+
   // src/lib/delimiters.js
   function stripEquationTags(tex) {
     let t = String(tex ?? "");
@@ -95,7 +325,7 @@
     for (const ann of annotations) {
       const enc = (ann.getAttribute("encoding") || "").trim().toLowerCase();
       if (enc === "application/x-tex" || enc === "application/x-latex" || enc === "text/x-tex") {
-        const tex = (ann.textContent || "").trim();
+        const tex = (ann.textContent || "").replace(/\s+/g, " ").trim();
         if (tex) return tex;
       }
     }
@@ -106,6 +336,8 @@
     return !parent || parent === el;
   }
   function katexReplaceRoot(katexEl) {
+    const mathTex = katexEl.closest(".math-tex");
+    if (mathTex) return mathTex;
     const display = katexEl.closest(".katex-display");
     return display || katexEl;
   }
@@ -336,11 +568,23 @@
     }
     return frag;
   }
-  function cloneFragment(frag) {
-    return (
-      /** @type {DocumentFragment} */
-      frag.cloneNode(true)
-    );
+  function collapseWhitespaceInTextNodes(root) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    let n = walker.nextNode();
+    while (n) {
+      nodes.push(
+        /** @type {Text} */
+        n
+      );
+      n = walker.nextNode();
+    }
+    for (const textNode of nodes) {
+      const next = (textNode.nodeValue || "").replace(/\s+/g, " ");
+      if (next !== textNode.nodeValue) {
+        textNode.nodeValue = next;
+      }
+    }
   }
   function serializePlain(frag) {
     removeEmptyNbspWrappers(frag);
@@ -349,6 +593,13 @@
     return cleanupText(container.innerText || container.textContent || "");
   }
   function serializeRichHtml(frag) {
+    cleanupTextNodesInPlace(frag);
+    const container = document.createElement("div");
+    container.appendChild(frag.cloneNode(true));
+    return container.innerHTML;
+  }
+  function serializeLatexHtml(frag) {
+    collapseWhitespaceInTextNodes(frag);
     cleanupTextNodesInPlace(frag);
     const container = document.createElement("div");
     container.appendChild(frag.cloneNode(true));
@@ -372,22 +623,186 @@
     }
     if (!frag) return null;
     if (!selectionHasMath(frag)) return null;
-    const richFrag = cloneFragment(frag);
     rewriteMathInPlace(frag, style);
-    const plain = serializePlain(frag);
-    const html = serializeRichHtml(richFrag);
+    const plain = serializePlain(
+      /** @type {DocumentFragment} */
+      frag.cloneNode(true)
+    );
     if (!plain) return null;
+    const html = serializeLatexHtml(
+      /** @type {DocumentFragment} */
+      frag.cloneNode(true)
+    );
     return { plain, html };
+  }
+
+  // src/lib/copy-payload.js
+  function resolveProsePlain(selection, hasLive, cachedPlain2, liveFrag = null) {
+    if (hasLive) {
+      const fromSel = cleanupText(selection?.toString() || "");
+      if (fromSel) return fromSel;
+    }
+    const fromCache = cleanupText(cachedPlain2 || "");
+    if (fromCache) return fromCache;
+    if (liveFrag) {
+      const fromFrag = serializePlain(
+        /** @type {DocumentFragment} */
+        liveFrag.cloneNode(true)
+      );
+      if (fromFrag) return fromFrag;
+    }
+    if (hasLive) {
+      const frag = cloneSelectionFragment(selection);
+      if (frag) {
+        const fromFrag = serializePlain(frag);
+        if (fromFrag) return fromFrag;
+      }
+    }
+    return "";
+  }
+  function latexHtmlFromFragOrPlain(frag, plain) {
+    if (frag) {
+      try {
+        return serializeLatexHtml(
+          /** @type {DocumentFragment} */
+          frag.cloneNode(true)
+        );
+      } catch {
+      }
+    }
+    return plainTextToClipboardHtml(plain);
+  }
+  function payloadFromMathFrag(frag, style) {
+    rewriteMathInPlace(frag, style);
+    const plain = serializePlain(
+      /** @type {DocumentFragment} */
+      frag.cloneNode(true)
+    );
+    if (!plain) return null;
+    let html;
+    try {
+      html = serializeLatexHtml(
+        /** @type {DocumentFragment} */
+        frag.cloneNode(true)
+      );
+    } catch {
+      html = plainTextToClipboardHtml(plain);
+    }
+    return { plain, html };
+  }
+  function buildLatexPayload({
+    style = "dollar",
+    cachedFrag: cachedFrag2 = null,
+    cachedPlain: cachedPlain2 = ""
+  } = {}) {
+    const selection = typeof window !== "undefined" ? window.getSelection() : null;
+    const hasLive = Boolean(
+      selection && selection.rangeCount > 0 && !selection.isCollapsed
+    );
+    if (hasLive) {
+      try {
+        const live = buildClipboardFromSelection({ style, selection });
+        if (live) return live;
+      } catch {
+      }
+      let frag = null;
+      try {
+        frag = cloneSelectionFragment(selection);
+      } catch {
+        frag = null;
+      }
+      const plain2 = resolveProsePlain(selection, true, cachedPlain2, frag);
+      if (!plain2) return null;
+      return { plain: plain2, html: latexHtmlFromFragOrPlain(frag, plain2) };
+    }
+    if (cachedFrag2 && selectionHasMath(cachedFrag2)) {
+      try {
+        const frag = (
+          /** @type {DocumentFragment} */
+          cachedFrag2.cloneNode(true)
+        );
+        const fromMath = payloadFromMathFrag(frag, style);
+        if (fromMath) return fromMath;
+      } catch {
+      }
+    }
+    const plain = resolveProsePlain(null, false, cachedPlain2, cachedFrag2);
+    if (!plain) return null;
+    return {
+      plain,
+      html: latexHtmlFromFragOrPlain(cachedFrag2, plain)
+    };
+  }
+  function buildRichPayload({ cachedFrag: cachedFrag2 = null, cachedPlain: cachedPlain2 = "" } = {}) {
+    const selection = typeof window !== "undefined" ? window.getSelection() : null;
+    const hasLive = Boolean(
+      selection && selection.rangeCount > 0 && !selection.isCollapsed
+    );
+    const frag = hasLive ? cloneSelectionFragment(selection) : cachedFrag2 ? (
+      /** @type {DocumentFragment} */
+      cachedFrag2.cloneNode(true)
+    ) : null;
+    const plain = resolveProsePlain(selection, hasLive, cachedPlain2, frag);
+    if (!plain && !frag) return null;
+    if (!plain) return null;
+    const html = (() => {
+      if (!frag) return plainTextToClipboardHtml(plain);
+      try {
+        return serializeRichHtml(
+          /** @type {DocumentFragment} */
+          frag.cloneNode(true)
+        );
+      } catch {
+        return plainTextToClipboardHtml(plain);
+      }
+    })();
+    return {
+      plain,
+      html: html || plainTextToClipboardHtml(plain)
+    };
+  }
+  function buildCopyPayload(settings2, cache = {}) {
+    if (settings2.clipboardMode === "rich") {
+      return buildRichPayload(cache);
+    }
+    return buildLatexPayload({
+      style: settings2.delimiterStyle,
+      cachedFrag: cache.cachedFrag ?? null,
+      cachedPlain: cache.cachedPlain ?? ""
+    });
   }
 
   // src/lib/settings.js
   var DEFAULT_SETTINGS = {
     enabled: true,
     delimiterStyle: "dollar",
-    clipboardMode: "latex"
+    clipboardMode: "latex",
+    allowCopyHosts: []
   };
   function normalizeClipboardMode(value) {
     return value === "rich" ? "rich" : "latex";
+  }
+  function normalizeAllowCopyHosts(value) {
+    if (!Array.isArray(value)) return [];
+    const out = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (const item of value) {
+      if (typeof item !== "string") continue;
+      const host = item.trim().toLowerCase();
+      if (!host || seen.has(host)) continue;
+      seen.add(host);
+      out.push(host);
+    }
+    return out;
+  }
+  function normalizeHost(host) {
+    if (!host || typeof host !== "string") return "";
+    return host.trim().toLowerCase();
+  }
+  function isAllowCopyHost(hosts, host) {
+    const h = normalizeHost(host);
+    if (!h) return false;
+    return normalizeAllowCopyHosts(hosts).includes(h);
   }
   async function loadSettings() {
     try {
@@ -395,17 +810,18 @@
       return {
         enabled: raw.enabled !== false,
         delimiterStyle: raw.delimiterStyle === "parens" ? "parens" : "dollar",
-        clipboardMode: normalizeClipboardMode(raw.clipboardMode)
+        clipboardMode: normalizeClipboardMode(raw.clipboardMode),
+        allowCopyHosts: normalizeAllowCopyHosts(raw.allowCopyHosts)
       };
     } catch {
-      return { ...DEFAULT_SETTINGS };
+      return { ...DEFAULT_SETTINGS, allowCopyHosts: [] };
     }
   }
   function watchSettings(cb) {
     if (typeof chrome === "undefined" || !chrome.storage?.onChanged) return;
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== "sync") return;
-      if (!changes.enabled && !changes.delimiterStyle && !changes.clipboardMode) {
+      if (!changes.enabled && !changes.delimiterStyle && !changes.clipboardMode && !changes.allowCopyHosts) {
         return;
       }
       loadSettings().then(cb);
@@ -413,94 +829,104 @@
   }
 
   // src/content/content.js
-  var settings = { ...DEFAULT_SETTINGS };
+  var settings = { ...DEFAULT_SETTINGS, allowCopyHosts: [] };
   var cachedFrag = null;
   var cachedPlain = "";
+  function applyAllowCopy(s) {
+    const host = typeof location !== "undefined" ? location.hostname : "";
+    const on = isAllowCopyHost(s.allowCopyHosts, host);
+    setAllowCopyActive(on, { unlockClipboard: on && !s.enabled });
+  }
   loadSettings().then((s) => {
     settings = s;
+    applyAllowCopy(s);
   });
   watchSettings((s) => {
     settings = s;
+    applyAllowCopy(s);
   });
   function cacheSelection() {
     const selection = window.getSelection();
     if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return;
+    const plain = selection.toString();
+    if (!plain) return;
     const frag = cloneSelectionFragment(selection);
     if (!frag) return;
     cachedFrag = frag;
-    cachedPlain = selection.toString();
+    cachedPlain = plain;
   }
   function hasLiveSelection() {
     const selection = window.getSelection();
     return Boolean(selection && selection.rangeCount > 0 && !selection.isCollapsed);
   }
-  function buildLatexPayload() {
-    if (hasLiveSelection()) {
-      const live = buildClipboardFromSelection({
-        style: settings.delimiterStyle
-      });
-      if (live) return live;
-      const plain = window.getSelection()?.toString() || "";
-      if (!plain) return null;
-      return { plain, html: plain };
-    }
-    if (cachedFrag && selectionHasMath(cachedFrag)) {
-      const frag = (
-        /** @type {DocumentFragment} */
-        cachedFrag.cloneNode(true)
-      );
-      const richFrag = (
-        /** @type {DocumentFragment} */
-        cachedFrag.cloneNode(true)
-      );
-      rewriteMathInPlace(frag, settings.delimiterStyle);
-      const plain = serializePlain(frag);
-      const html = serializeRichHtml(richFrag);
-      if (plain) return { plain, html };
-    }
-    if (cachedPlain) return { plain: cachedPlain, html: cachedPlain };
-    return null;
-  }
-  function buildRichPayload() {
+  function lastResortPayload() {
+    const fromInput = getFormControlCopyText();
     const selection = window.getSelection();
-    const frag = hasLiveSelection() ? cloneSelectionFragment(selection) : cachedFrag ? (
-      /** @type {DocumentFragment} */
-      cachedFrag.cloneNode(true)
-    ) : null;
-    const plain = hasLiveSelection() ? selection?.toString() || "" : cachedPlain;
-    if (!plain && !frag) return null;
-    const html = frag ? serializeRichHtml(frag) : plain;
-    return { plain: plain || html, html };
+    const raw = fromInput || (selection && !selection.isCollapsed ? selection.toString() : "") || cachedPlain || "";
+    const plain = cleanupText(raw);
+    if (!plain) return null;
+    return { plain, html: plainTextToClipboardHtml(plain) };
+  }
+  function writeClipboard(e, plain, html) {
+    try {
+      e.clipboardData.setData("text/plain", plain);
+    } catch {
+      return false;
+    }
+    try {
+      e.clipboardData.setData("text/html", html || plain);
+    } catch {
+    }
+    e.preventDefault();
+    return true;
   }
   function onCopy(e) {
     if (!settings.enabled) return;
-    if (settings.clipboardMode === "rich") return;
     if (!e.clipboardData) return;
-    let payload;
-    try {
-      payload = buildClipboardFromSelection({
-        style: settings.delimiterStyle
-      });
-    } catch {
-      return;
+    const fromInput = getFormControlCopyText();
+    if (fromInput) {
+      const plain = cleanupText(fromInput);
+      if (plain) {
+        writeClipboard(e, plain, plainTextToClipboardHtml(plain));
+        return;
+      }
     }
-    if (!payload) return;
-    e.preventDefault();
-    e.clipboardData.setData("text/plain", payload.plain);
-    e.clipboardData.setData("text/html", payload.html);
+    if (!hasLiveSelection() && !cachedPlain && !cachedFrag) return;
+    let payload = null;
+    try {
+      payload = buildCopyPayload(settings, { cachedFrag, cachedPlain });
+    } catch {
+      payload = null;
+    }
+    if (!payload?.plain) {
+      payload = lastResortPayload();
+    }
+    if (!payload?.plain) return;
+    writeClipboard(e, payload.plain, payload.html || payload.plain);
   }
-  document.addEventListener("copy", onCopy, true);
+  window.addEventListener("copy", onCopy, false);
   document.addEventListener("mouseup", cacheSelection, true);
   document.addEventListener("keyup", cacheSelection, true);
   document.addEventListener("selectionchange", cacheSelection);
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (!message || message.type !== "COPY_SELECTION") return void 0;
-    if (!settings.enabled) {
-      sendResponse({ ok: false, error: "Extension is disabled" });
-      return false;
-    }
     try {
-      const payload = settings.clipboardMode === "rich" ? buildRichPayload() : buildLatexPayload();
+      const fromInput = getFormControlCopyText();
+      if (fromInput) {
+        const plain = cleanupText(fromInput);
+        if (plain) {
+          sendResponse({
+            ok: true,
+            plain,
+            html: plainTextToClipboardHtml(plain)
+          });
+          return false;
+        }
+      }
+      let payload = buildCopyPayload(settings, { cachedFrag, cachedPlain });
+      if (!payload?.plain) {
+        payload = lastResortPayload();
+      }
       if (!payload?.plain) {
         sendResponse({ ok: false, error: "Nothing selected" });
         return false;

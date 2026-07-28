@@ -6,12 +6,26 @@
 export function cleanupText(text) {
   let t = cleanupSoftLockAndZwsp(String(text ?? ''));
 
-  // NBSP → space, then collapse whitespace runs
+  // NBSP → space; all newlines (incl. false paragraph breaks from KaTeX chrome) → space
   t = t.replace(/\u00a0/g, ' ');
-  t = t.replace(/[ \t]+\n/g, '\n').replace(/\n[ \t]+/g, '\n');
+  t = t.replace(/\n+/g, ' ');
   t = t.replace(/[ \t]{2,}/g, ' ');
 
   return t.trim();
+}
+
+/**
+ * Escape plain text for text/html clipboard so rich editors get LaTeX prose, not KaTeX DOM.
+ * @param {string} plain
+ * @returns {string}
+ */
+export function plainTextToClipboardHtml(plain) {
+  const esc = String(plain ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  // Newlines are normally collapsed in cleanupText; keep a safe fallback
+  return esc.replace(/\n+/g, '<br>');
 }
 
 /**

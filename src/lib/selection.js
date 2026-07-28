@@ -26,11 +26,24 @@ export function cloneSelectionFragment(selection = window.getSelection()) {
 }
 
 /**
- * @param {DocumentFragment} frag
- * @returns {DocumentFragment}
+ * Collapse whitespace runs in text nodes (keeps images / structure).
+ * @param {ParentNode} root
  */
-function cloneFragment(frag) {
-  return /** @type {DocumentFragment} */ (frag.cloneNode(true));
+function collapseWhitespaceInTextNodes(root) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  /** @type {Text[]} */
+  const nodes = [];
+  let n = walker.nextNode();
+  while (n) {
+    nodes.push(/** @type {Text} */ (n));
+    n = walker.nextNode();
+  }
+  for (const textNode of nodes) {
+    const next = (textNode.nodeValue || '').replace(/\s+/g, ' ');
+    if (next !== textNode.nodeValue) {
+      textNode.nodeValue = next;
+    }
+  }
 }
 
 /**
@@ -58,6 +71,19 @@ export function serializeRichHtml(frag) {
 }
 
 /**
+ * HTML after math → `$...$` text nodes: keeps img/media, collapses text whitespace.
+ * @param {DocumentFragment} frag
+ * @returns {string}
+ */
+export function serializeLatexHtml(frag) {
+  collapseWhitespaceInTextNodes(frag);
+  cleanupTextNodesInPlace(frag);
+  const container = document.createElement('div');
+  container.appendChild(frag.cloneNode(true));
+  return container.innerHTML;
+}
+
+/**
  * @deprecated Use serializePlain; kept for older tests that expect `{ plain, html }`.
  * After math rewrite, both fields are LaTeX-oriented (html is not rich).
  * @param {DocumentFragment} frag
@@ -69,9 +95,9 @@ export function serializeFragment(frag) {
 }
 
 /**
- * Build clipboard payloads from the current selection.
+ * Build clipboard payloads from the current selection (LaTeX / Markdown mode).
  * - text/plain → LaTeX delimiters
- * - text/html → original rich markup (so LibreOffice can parse math)
+ * - text/html → fragment with math rewritten to `$...$`, images kept
  *
  * @param {object} opts
  * @param {DelimiterStyle} [opts.style='dollar']
@@ -96,10 +122,9 @@ export function buildClipboardFromSelection({
   if (!frag) return null;
   if (!selectionHasMath(frag)) return null;
 
-  const richFrag = cloneFragment(frag);
   rewriteMathInPlace(frag, style);
-  const plain = serializePlain(frag);
-  const html = serializeRichHtml(richFrag);
+  const plain = serializePlain(/** @type {DocumentFragment} */ (frag.cloneNode(true)));
   if (!plain) return null;
+  const html = serializeLatexHtml(/** @type {DocumentFragment} */ (frag.cloneNode(true)));
   return { plain, html };
 }

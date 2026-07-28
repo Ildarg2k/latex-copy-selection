@@ -13,10 +13,10 @@ High-level design of **LaTeX Copy Selection** (Chrome MV3).
 ```mermaid
 flowchart LR
   page[Web page DOM]
-  cs[content.js copy capture]
+  cs[content.js copy window-bubble]
   settings[chrome.storage.sync]
   plain[text/plain LaTeX]
-  html[text/html rich original]
+  html[text/html LaTeX prose]
   opts[options page]
   sw[service worker]
 
@@ -30,51 +30,67 @@ flowchart LR
 
 | Piece | Path | Role |
 | --- | --- | --- |
-| Content script | `src/content/content.js` → `release/content.js` | `copy` listener (capture); gate on settings; set clipboard |
-| Lib extract | `src/lib/**` | Detect math, rewrite, cleanup, serialize |
-| Options | `src/options/*` → `release/options.*` | Enable, clipboard mode, delimiters |
-| Service worker | `src/background/sw.js` → `release/sw.js` | Defaults on install; open Options on icon click |
-| Package | `scripts/build.js` | esbuild bundles + packs flat `release/` |
+| Content script | `src/content/content.js` → `release/content.js` | `document_start`; allow-copy unlock; `copy` on window bubble (last); clipboard payloads |
+| Lib | `src/lib/**` | Math extract/rewrite, cleanup, serialize, copy payloads, allow-copy, form-control copy |
+| Options | `src/options/*` → `release/options.*` | Copy button, per-site allow copy, Allow Ctrl+C, clipboard mode, delimiters |
+| Service worker | `src/background/sw.js` → `release/sw.js` | Defaults on install; badge `ON` when allow-copy active for tab |
+| Package | `scripts/build.js` | esbuild bundles + packs flat `release/`; version from `package.json` |
 
 ## Clipboard behavior
 
-Settings: `enabled`, `clipboardMode` (`latex` \| `rich`), `delimiterStyle` (`dollar` \| `parens`).
+Settings: `enabled` (Allow Ctrl+C), `clipboardMode` (`latex` \| `rich`), `delimiterStyle` (`dollar` \| `parens`), `allowCopyHosts` (hostname list).
+
+**Allow copy on this site** (popup): when the active tab hostname is in `allowCopyHosts`, the content script:
+
+- injects `user-select: text` CSS and capture listeners so the page cannot block selection / context menu (parity with “Allow Copy +”);
+- converts disabled text-like `input` / `textarea` to `readonly` (marked `data-lcs-was-disabled`) so quiz answer values can be selected and copied; restores on turn-off;
+- if **Allow Ctrl+C** is off, also `stopPropagation` on `copy`/`cut` in capture so the page cannot empty the clipboard.
+
+Badge shows `ON` (green). Does not unlock Canvas/Google Docs.
+
+**Allow Ctrl+C** (`enabled`): when on, the content script **owns** the clipboard (`setData` then `preventDefault`) on the **window bubble** phase so sites cannot leave an empty buffer or append attribution tails. Handles:
+
+- page selection (math → LaTeX / rich HTML);
+- form-control selection via `input.selectionStart/End` (not `window.getSelection()`);
+- prose-only and last-resort fallbacks so HTML failures never wipe plain text.
+
+The popup **Copy selection** button always builds the same payloads, even when this flag is off.
 
 | Condition | Behavior |
 | --- | --- |
-| `enabled === false` | No intercept |
-| `clipboardMode === 'rich'` | No intercept (browser default — LibreOffice-friendly) |
-| `clipboardMode === 'latex'` and selection has math | `preventDefault`; set dual clipboard |
-| Selection has no recognized math | No intercept |
+| `enabled === false` | No Ctrl+C intercept (browser default; allow-copy may still unlock clipboard events); popup Copy still rewrites |
+| Empty / collapsed selection (and no form-control selection) | No intercept |
+| `clipboardMode === 'latex'` | Dual clipboard from selection (math → LaTeX delimiters; prose-only → cleaned plain; images kept in HTML) |
+| `clipboardMode === 'rich'` | Plain + original selection HTML **without** LaTeX rewrite (no site injection) |
 
 ### Dual formats (`latex` mode)
 
 | Format | Content |
 | --- | --- |
-| `text/plain` | Prose + `$…$` / `$$…$$` (or paren delimiters); Stepik soft-lock cleanup; `\tag` stripped |
-| `text/html` | Original selection markup (KaTeX/MathML intact) for apps that prefer HTML |
+| `text/plain` | Prose + `$…$` / `$$…$$` (or paren delimiters); soft-lock cleanup; newlines from math chrome collapsed; `\tag` stripped |
+| `text/html` | Math rewritten to `$…$` text; structural tags / `<img>` kept; soft-lock cleaned in non-math text |
 
-Why both: Obsidian-like apps prefer plain LaTeX; some Office apps prefer HTML. LibreOffice often still prefers plain on Ctrl+V — use **Rich / Office** mode for that destination.
+Why both MIME types carry LaTeX-oriented text: many rich editors prefer HTML over plain; shipping raw KaTeX chrome as HTML breaks layout. For LibreOffice native equations use **Rich / Office**.
 
 ## Extraction pipeline
 
 1. Clone selection → `DocumentFragment`.
 2. `collectMathHits` (non-overlapping roots):
-   - KaTeX (`.katex` + `application/x-tex` annotation)
+   - KaTeX (`.katex` / `.math-tex` + `application/x-tex` annotation)
    - MathJax v2/v3 (`script[type^=math/tex]`, `mjx-container`, …)
    - Standalone MathML / Wikipedia `.mwe-math-element`
    - Generic `[data-math|data-latex|data-tex]`, `.ltx_Math`
 3. For plain path: replace roots with delimiter-wrapped TeX; serialize + cleanup.
-4. For HTML path: keep structure; cleanup soft-lock only in non-math text nodes.
+4. For HTML path: rewrite math in place; keep media; cleanup soft-lock only in non-math text nodes.
 
 ## Build / test
 
 ```bash
 npm test          # Vitest + happy-dom fixtures under tests/fixtures/
-npm run build     # dist/ + release/
+npm run build     # dist/ + release/ (version ← package.json)
 ```
 
-Load unpacked: **`release/`** folder.
+Load unpacked: **`release/`** folder. Bump `package.json` `version` for each shipped build; root `manifest.json` should stay in sync.
 
 ## Repo layout (source of truth)
 

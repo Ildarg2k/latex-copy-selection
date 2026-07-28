@@ -1,11 +1,12 @@
 {
   "manifest_version": 3,
   "name": "LaTeX Copy Selection",
-  "version": "1.0.0",
+  "version": "1.1.2",
   "description": "Copy text selections with KaTeX/MathJax formulas as portable LaTeX ($...$ / $$...$$).",
   "permissions": [
     "storage",
-    "activeTab"
+    "activeTab",
+    "tabs"
   ],
   "background": {
     "service_worker": "sw.js"
@@ -31,7 +32,7 @@
       "js": [
         "content.js"
       ],
-      "run_at": "document_idle",
+      "run_at": "document_start",
       "all_frames": true
     }
   ],
