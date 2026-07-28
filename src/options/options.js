@@ -83,7 +83,7 @@ async function copySelection() {
     }
 
     await writeClipboard(response.plain, response.html || response.plain);
-    showCopyStatus('Copied', 'ok');
+    window.close();
   } catch (err) {
     showCopyStatus(err instanceof Error ? err.message : 'Copy failed', 'err');
   } finally {
