@@ -1,5 +1,9 @@
+/**
+ * Allow copy: unlock page selection / context-menu blockers.
+ * Form disabled→readonly lives in form-unlock.js (always on).
+ */
+
 const STYLE_ID = 'lcs-allow-copy-style';
-const WAS_DISABLED_ATTR = 'data-lcs-was-disabled';
 
 /** Selection unlock — copy/cut only when Allow Ctrl+C is off (see unlockClipboard). */
 const HANDLER_EVENTS = /** @type {const} */ ([
@@ -13,20 +17,8 @@ const CLIPBOARD_EVENTS = /** @type {const} */ (['copy', 'cut']);
 
 const INLINE_PROPS = ['oncontextmenu', 'onselectstart', 'oncopy', 'oncut', 'ondragstart'];
 
-/** Input types whose `.value` is meaningful to copy as text. */
-const COPYABLE_INPUT_TYPES = new Set([
-  '',
-  'text',
-  'search',
-  'number',
-  'email',
-  'url',
-  'tel',
-  'password',
-]);
-
 /**
- * Force selection everywhere, including inputs (needed to copy disabled quiz fields).
+ * Force selection everywhere, including inputs.
  */
 export const STYLE_CSS = `
 html, body, *, *::before, *::after {
@@ -51,61 +43,6 @@ let observer = null;
  */
 function unlockHandler(e) {
   e.stopPropagation();
-}
-
-/**
- * @param {Element} el
- * @returns {boolean}
- */
-export function isCopyableTextControl(el) {
-  if (el instanceof HTMLTextAreaElement) return true;
-  if (!(el instanceof HTMLInputElement)) return false;
-  const t = String(el.getAttribute('type') ?? el.type ?? 'text').toLowerCase();
-  return COPYABLE_INPUT_TYPES.has(t);
-}
-
-/**
- * disabled → readonly so the value can be focused, selected, and copied.
- * @param {Element} el
- */
-export function unlockDisabledTextControl(el) {
-  if (!isCopyableTextControl(el)) return;
-  const control = /** @type {HTMLInputElement | HTMLTextAreaElement} */ (el);
-  if (!(control.disabled || control.hasAttribute('disabled'))) return;
-  control.removeAttribute('disabled');
-  control.disabled = false;
-  control.setAttribute('readonly', '');
-  control.readOnly = true;
-  control.setAttribute(WAS_DISABLED_ATTR, '1');
-}
-
-/**
- * @param {ParentNode | Element | Document} root
- */
-export function unlockDisabledTextControlsIn(root) {
-  if (root instanceof Element && isCopyableTextControl(root)) {
-    unlockDisabledTextControl(root);
-  }
-  const scope = /** @type {ParentNode} */ (root);
-  if (typeof scope.querySelectorAll !== 'function') return;
-  for (const el of scope.querySelectorAll('input, textarea')) {
-    unlockDisabledTextControl(el);
-  }
-}
-
-/**
- * Restore fields we unlocked when Allow copy turns off.
- */
-export function restoreDisabledTextControls() {
-  if (typeof document === 'undefined') return;
-  for (const el of document.querySelectorAll(`[${WAS_DISABLED_ATTR}]`)) {
-    const control = /** @type {HTMLInputElement | HTMLTextAreaElement} */ (el);
-    control.removeAttribute(WAS_DISABLED_ATTR);
-    control.removeAttribute('readonly');
-    control.readOnly = false;
-    control.setAttribute('disabled', '');
-    control.disabled = true;
-  }
 }
 
 /**
@@ -184,17 +121,12 @@ function startObserver() {
   observer = new MutationObserver((mutations) => {
     for (const m of mutations) {
       if (m.type === 'attributes' && m.target instanceof Element) {
-        if (m.attributeName === 'disabled') {
-          unlockDisabledTextControl(m.target);
-        } else {
-          clearInlineHandlers(m.target);
-        }
+        clearInlineHandlers(m.target);
         continue;
       }
       for (const node of m.addedNodes) {
         if (!(node instanceof Element)) continue;
         clearInlineHandlers(node);
-        unlockDisabledTextControlsIn(node);
         for (const el of node.querySelectorAll('*')) {
           for (const prop of INLINE_PROPS) {
             if (el.hasAttribute(prop)) {
@@ -210,7 +142,7 @@ function startObserver() {
     subtree: true,
     childList: true,
     attributes: true,
-    attributeFilter: [...INLINE_PROPS, 'disabled'],
+    attributeFilter: [...INLINE_PROPS],
   });
 }
 
@@ -223,22 +155,17 @@ function stopObserver() {
  * Enable or disable allow-copy unlock on this document.
  * @param {boolean} on
  * @param {{ unlockClipboard?: boolean }} [opts]
- *   When Allow Ctrl+C is off, pass unlockClipboard:true so capture-phase stopPropagation
- *   lets the browser default Ctrl+C run. When Allow Ctrl+C is on, leave false — otherwise
- *   capture stopPropagation would block our window-bubble handler.
  */
 export function setAllowCopyActive(on, { unlockClipboard: wantClip = false } = {}) {
   if (on) {
     if (active) {
       clearRootHandlers();
-      unlockDisabledTextControlsIn(document);
       syncClipboardUnlock(wantClip);
       return;
     }
     active = true;
     injectStyle();
     clearRootHandlers();
-    unlockDisabledTextControlsIn(document);
     addSelectionListeners();
     syncClipboardUnlock(wantClip);
     startObserver();
@@ -249,7 +176,6 @@ export function setAllowCopyActive(on, { unlockClipboard: wantClip = false } = {
   removeSelectionListeners();
   syncClipboardUnlock(false);
   stopObserver();
-  restoreDisabledTextControls();
   removeStyle();
 }
 
@@ -259,3 +185,11 @@ export function setAllowCopyActive(on, { unlockClipboard: wantClip = false } = {
 export function isAllowCopyActive() {
   return active;
 }
+
+// Re-export form unlock helpers for existing tests / callers
+export {
+  isCopyableTextControl,
+  restoreDisabledTextControls,
+  unlockDisabledTextControl,
+  unlockDisabledTextControlsIn,
+} from './form-unlock.js';

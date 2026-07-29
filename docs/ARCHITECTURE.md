@@ -13,7 +13,7 @@ High-level design of **LaTeX Copy Selection** (Chrome MV3).
 ```mermaid
 flowchart LR
   page[Web page DOM]
-  cs[content.js copy window-bubble]
+  cs[content.js copy window-capture]
   settings[chrome.storage.sync]
   plain[text/plain LaTeX]
   html[text/html LaTeX prose]
@@ -30,31 +30,35 @@ flowchart LR
 
 | Piece | Path | Role |
 | --- | --- | --- |
-| Content script | `src/content/content.js` → `release/content.js` | `document_start`; allow-copy unlock; `copy` on window bubble (last); clipboard payloads |
-| Lib | `src/lib/**` | Math extract/rewrite, cleanup, serialize, copy payloads, allow-copy, form-control copy |
+| Content script | `src/content/content.js` → `release/content.js` | `document_start`; allow-copy unlock; form unlock; `copy` on window **capture**; clipboard payloads |
+| Lib | `src/lib/**` | Math extract/rewrite, cleanup, serialize, copy session, allow-copy, form-unlock |
 | Options | `src/options/*` → `release/options.*` | Copy button, per-site allow copy, Allow Ctrl+C, clipboard mode, delimiters |
-| Service worker | `src/background/sw.js` → `release/sw.js` | Defaults on install; badge `ON` when allow-copy active for tab |
+| Service worker | `src/background/sw.js` → `release/sw.js` | Defaults on install; badge `ON` when allow-copy active for tab; session copy snapshot |
 | Package | `scripts/build.js` | esbuild bundles + packs flat `release/`; version from `package.json` |
 
 ## Clipboard behavior
 
 Settings: `enabled` (Allow Ctrl+C), `clipboardMode` (`latex` \| `rich`), `delimiterStyle` (`dollar` \| `parens`), `allowCopyHosts` (hostname list).
 
+**Copy Session** ([`src/lib/copy-session.js`](../src/lib/copy-session.js)): one snapshot `{ source, plain, html, updatedAt }`.
+
+**Selection-first:** copy **what is selected**, not how it was selected (drag, double-click, keyboard, etc.). Empty selection does not invent a field `.value`.
+
+- **Writers:** `commitSelection` on debounced `selectionchange` and immediately on `mouseup` / `keyup` / `focusout` (field only with a non-empty range). Empty live never clears memory.
+- **Readers:**
+  - **Ctrl+C** (`getLiveCopyPayload`): live selection only — empty → no intercept.
+  - **Popup** `COPY_SELECTION` (`getCopyPayload`): live if any, else durable memory (popup steals focus).
+- Content publishes snapshots to `chrome.storage.session` **from the top frame only**; the popup merges tab message + session snapshot.
+
+**Form fields** ([`src/lib/form-unlock.js`](../src/lib/form-unlock.js)): always converts disabled text-like `input` / `textarea` to `readonly` (`data-lcs-was-disabled`) so native selection works even when Allow copy is off. Hit-test under the pointer only **focuses** the field so gestures can start — it does not commit `.value`.
+
 **Allow copy on this site** (popup): when the active tab hostname is in `allowCopyHosts`, the content script:
 
-- injects `user-select: text` CSS and capture listeners so the page cannot block selection / context menu (parity with “Allow Copy +”);
-- converts disabled text-like `input` / `textarea` to `readonly` (marked `data-lcs-was-disabled`) so quiz answer values can be selected and copied; restores on turn-off;
-- if **Allow Ctrl+C** is off, also `stopPropagation` on `copy`/`cut` in capture so the page cannot empty the clipboard.
+- injects `user-select: text` CSS and capture listeners so the page cannot block selection / context menu;
+- if **Allow Ctrl+C** is off, also unlocks `copy`/`cut` in capture for native clipboard.
+- does **not** own disabled→readonly (that is always on via form-unlock).
 
-Badge shows `ON` (green). Does not unlock Canvas/Google Docs.
-
-**Allow Ctrl+C** (`enabled`): when on, the content script **owns** the clipboard (`setData` then `preventDefault`) on the **window bubble** phase so sites cannot leave an empty buffer or append attribution tails. Handles:
-
-- page selection (math → LaTeX / rich HTML);
-- form-control selection via `input.selectionStart/End` (not `window.getSelection()`);
-- prose-only and last-resort fallbacks so HTML failures never wipe plain text.
-
-The popup **Copy selection** button always builds the same payloads, even when this flag is off.
+**Allow Ctrl+C** (`enabled`): owns the clipboard in **window capture** (`setData` + `preventDefault` + `stopPropagation`) so sites cannot empty the buffer. Popup **Copy selection** uses session/live payload builders (memory allowed).
 
 | Condition | Behavior |
 | --- | --- |

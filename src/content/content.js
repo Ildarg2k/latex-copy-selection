@@ -1,8 +1,18 @@
 import { setAllowCopyActive } from '../lib/allow-copy.js';
-import { cleanupText, plainTextToClipboardHtml } from '../lib/cleanup.js';
-import { getFormControlCopyText } from '../lib/form-copy.js';
-import { cloneSelectionFragment } from '../lib/selection.js';
-import { buildCopyPayload } from '../lib/copy-payload.js';
+import {
+  commitSelection,
+  getCopyPayload,
+  getLiveCopyPayload,
+  shouldPublishSnapshot,
+} from '../lib/copy-session.js';
+import {
+  fieldFromEventTarget,
+  findTextFieldAtPoint,
+  focusFieldForSelection,
+  isTextField,
+  textFromField,
+} from '../lib/form-copy.js';
+import { startFormFieldUnlock } from '../lib/form-unlock.js';
 import {
   DEFAULT_SETTINGS,
   isAllowCopyHost,
@@ -13,10 +23,24 @@ import {
 /** @type {import('../lib/settings.js').ExtensionSettings} */
 let settings = { ...DEFAULT_SETTINGS, allowCopyHosts: [] };
 
-/** @type {DocumentFragment | null} */
-let cachedFrag = null;
-/** @type {string} */
-let cachedPlain = '';
+const SELECTIONCHANGE_DEBOUNCE_MS = 120;
+
+/** @type {ReturnType<typeof setTimeout> | null} */
+let selectionChangeTimer = null;
+
+/**
+ * Focus aid only — never commits .value.
+ * @param {MouseEvent} e
+ */
+function focusFieldUnderPointer(e) {
+  const fromTarget = fieldFromEventTarget(e.target);
+  if (fromTarget) {
+    focusFieldForSelection(fromTarget);
+    return;
+  }
+  const fromPoint = findTextFieldAtPoint(document, e.clientX, e.clientY);
+  if (fromPoint) focusFieldForSelection(fromPoint);
+}
 
 /**
  * @param {import('../lib/settings.js').ExtensionSettings} s
@@ -24,10 +48,54 @@ let cachedPlain = '';
 function applyAllowCopy(s) {
   const host = typeof location !== 'undefined' ? location.hostname : '';
   const on = isAllowCopyHost(s.allowCopyHosts, host);
-  // Clipboard unlock only when Allow Ctrl+C is off — otherwise capture stopPropagation
-  // would prevent our window-bubble handler from running.
   setAllowCopyActive(on, { unlockClipboard: on && !s.enabled });
 }
+
+/**
+ * @param {import('../lib/copy-session.js').CopySnapshot | null} snap
+ */
+function publishSnapshot(snap) {
+  if (!snap?.plain) return;
+  if (!shouldPublishSnapshot()) return;
+  try {
+    chrome.runtime.sendMessage({
+      type: 'PUBLISH_COPY_SNAPSHOT',
+      snapshot: {
+        source: snap.source,
+        plain: snap.plain,
+        html: snap.html,
+        updatedAt: snap.updatedAt,
+      },
+    });
+  } catch {
+    /* SW may be asleep; memory snapshot still works in-frame */
+  }
+}
+
+/**
+ * @param {EventTarget | null} [eventTarget]
+ */
+function writeSelection(eventTarget = null) {
+  const snap = commitSelection(settings, eventTarget);
+  if (snap) publishSnapshot(snap);
+  return snap;
+}
+
+function flushSelectionChange() {
+  selectionChangeTimer = null;
+  writeSelection();
+}
+
+function scheduleSelectionChange() {
+  if (selectionChangeTimer != null) clearTimeout(selectionChangeTimer);
+  selectionChangeTimer = setTimeout(
+    flushSelectionChange,
+    SELECTIONCHANGE_DEBOUNCE_MS
+  );
+}
+
+// Always unlock disabled text fields so native selection works.
+startFormFieldUnlock();
 
 loadSettings().then((s) => {
   settings = s;
@@ -38,45 +106,10 @@ watchSettings((s) => {
   applyAllowCopy(s);
 });
 
-function cacheSelection() {
-  const selection = window.getSelection();
-  if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return;
-  // Empty toString with a live range is often a form control — do not clobber cache.
-  const plain = selection.toString();
-  if (!plain) return;
-  const frag = cloneSelectionFragment(selection);
-  if (!frag) return;
-  cachedFrag = frag;
-  cachedPlain = plain;
-}
-
 /**
- * @returns {boolean}
- */
-function hasLiveSelection() {
-  const selection = window.getSelection();
-  return Boolean(selection && selection.rangeCount > 0 && !selection.isCollapsed);
-}
-
-/**
- * @returns {{ plain: string, html: string } | null}
- */
-function lastResortPayload() {
-  const fromInput = getFormControlCopyText();
-  const selection = window.getSelection();
-  const raw =
-    fromInput ||
-    (selection && !selection.isCollapsed ? selection.toString() : '') ||
-    cachedPlain ||
-    '';
-  const plain = cleanupText(raw);
-  if (!plain) return null;
-  return { plain, html: plainTextToClipboardHtml(plain) };
-}
-
-/**
- * @param {string} plain
  * @param {ClipboardEvent} e
+ * @param {string} plain
+ * @param {string} [html]
  * @returns {boolean}
  */
 function writeClipboard(e, plain, html) {
@@ -91,75 +124,92 @@ function writeClipboard(e, plain, html) {
     /* plain already set */
   }
   e.preventDefault();
+  e.stopPropagation();
+  e.stopImmediatePropagation();
   return true;
 }
 
 /**
+ * Ctrl+C: live selection only (no memory invent).
  * @param {ClipboardEvent} e
  */
 function onCopy(e) {
   if (!settings.enabled) return;
   if (!e.clipboardData) return;
 
-  // Input/textarea selection is not in window.getSelection()
-  const fromInput = getFormControlCopyText();
-  if (fromInput) {
-    const plain = cleanupText(fromInput);
-    if (plain) {
-      writeClipboard(e, plain, plainTextToClipboardHtml(plain));
-      return;
-    }
-  }
-
-  if (!hasLiveSelection() && !cachedPlain && !cachedFrag) return;
-
-  /** @type {{ plain: string, html: string } | null} */
-  let payload = null;
-  try {
-    payload = buildCopyPayload(settings, { cachedFrag, cachedPlain });
-  } catch {
-    payload = null;
-  }
-  if (!payload?.plain) {
-    payload = lastResortPayload();
-  }
+  const payload = getLiveCopyPayload(settings, e.target);
   if (!payload?.plain) return;
-
+  publishSnapshot(payload);
   writeClipboard(e, payload.plain, payload.html || payload.plain);
 }
 
-// window bubble runs last in the event path — overwrites site attribution / empty preventDefault
-window.addEventListener('copy', onCopy, false);
-document.addEventListener('mouseup', cacheSelection, true);
-document.addEventListener('keyup', cacheSelection, true);
-document.addEventListener('selectionchange', cacheSelection);
+/** Freeze field selection before focus leaves (popup). */
+function onFocusOut(e) {
+  if (!isTextField(e.target)) return;
+  if (!textFromField(e.target)) return;
+  if (selectionChangeTimer != null) {
+    clearTimeout(selectionChangeTimer);
+    selectionChangeTimer = null;
+  }
+  writeSelection(e.target);
+}
+
+/**
+ * @param {MouseEvent} e
+ */
+function onMouseDown(e) {
+  focusFieldUnderPointer(e);
+}
+
+/**
+ * @param {MouseEvent} e
+ */
+function onMouseUp(e) {
+  if (selectionChangeTimer != null) {
+    clearTimeout(selectionChangeTimer);
+    selectionChangeTimer = null;
+  }
+  writeSelection(e.target);
+}
+
+/**
+ * @param {KeyboardEvent} e
+ */
+function onKeyUp(e) {
+  if (selectionChangeTimer != null) {
+    clearTimeout(selectionChangeTimer);
+    selectionChangeTimer = null;
+  }
+  writeSelection(e.target);
+}
+
+function onSelectionChange() {
+  scheduleSelectionChange();
+}
+
+window.addEventListener('copy', onCopy, true);
+document.addEventListener('focusout', onFocusOut, true);
+document.addEventListener('mousedown', onMouseDown, true);
+document.addEventListener('mouseup', onMouseUp, true);
+document.addEventListener('keyup', onKeyUp, true);
+document.addEventListener('selectionchange', onSelectionChange);
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (!message || message.type !== 'COPY_SELECTION') return undefined;
 
   try {
-    const fromInput = getFormControlCopyText();
-    if (fromInput) {
-      const plain = cleanupText(fromInput);
-      if (plain) {
-        sendResponse({
-          ok: true,
-          plain,
-          html: plainTextToClipboardHtml(plain),
-        });
-        return false;
-      }
-    }
-
-    let payload = buildCopyPayload(settings, { cachedFrag, cachedPlain });
-    if (!payload?.plain) {
-      payload = lastResortPayload();
-    }
+    const payload = getCopyPayload(settings);
     if (!payload?.plain) {
       sendResponse({ ok: false, error: 'Nothing selected' });
       return false;
     }
-    sendResponse({ ok: true, plain: payload.plain, html: payload.html });
+    sendResponse({
+      ok: true,
+      plain: payload.plain,
+      html: payload.html,
+      source: payload.source,
+      updatedAt: payload.updatedAt,
+    });
   } catch (err) {
     sendResponse({
       ok: false,

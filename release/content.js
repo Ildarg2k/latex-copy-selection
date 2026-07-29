@@ -1,20 +1,6 @@
 (() => {
-  // src/lib/allow-copy.js
-  var STYLE_ID = "lcs-allow-copy-style";
+  // src/lib/form-unlock.js
   var WAS_DISABLED_ATTR = "data-lcs-was-disabled";
-  var HANDLER_EVENTS = (
-    /** @type {const} */
-    [
-      "selectstart",
-      "contextmenu",
-      "dragstart"
-    ]
-  );
-  var CLIPBOARD_EVENTS = (
-    /** @type {const} */
-    ["copy", "cut"]
-  );
-  var INLINE_PROPS = ["oncontextmenu", "onselectstart", "oncopy", "oncut", "ondragstart"];
   var COPYABLE_INPUT_TYPES = /* @__PURE__ */ new Set([
     "",
     "text",
@@ -25,22 +11,8 @@
     "tel",
     "password"
   ]);
-  var STYLE_CSS = `
-html, body, *, *::before, *::after {
-  -webkit-user-select: text !important;
-  user-select: text !important;
-}
-[unselectable] {
-  -webkit-user-select: text !important;
-  user-select: text !important;
-}
-`.trim();
-  var active = false;
-  var unlockClipboard = false;
   var observer = null;
-  function unlockHandler(e) {
-    e.stopPropagation();
-  }
+  var active = false;
   function isCopyableTextControl(el) {
     if (el instanceof HTMLTextAreaElement) return true;
     if (!(el instanceof HTMLInputElement)) return false;
@@ -73,19 +45,72 @@ html, body, *, *::before, *::after {
       unlockDisabledTextControl(el);
     }
   }
-  function restoreDisabledTextControls() {
-    if (typeof document === "undefined") return;
-    for (const el of document.querySelectorAll(`[${WAS_DISABLED_ATTR}]`)) {
-      const control = (
-        /** @type {HTMLInputElement | HTMLTextAreaElement} */
-        el
-      );
-      control.removeAttribute(WAS_DISABLED_ATTR);
-      control.removeAttribute("readonly");
-      control.readOnly = false;
-      control.setAttribute("disabled", "");
-      control.disabled = true;
+  function startObserver() {
+    if (observer || typeof document === "undefined" || !document.documentElement) {
+      return;
     }
+    observer = new MutationObserver((mutations) => {
+      for (const m of mutations) {
+        if (m.type === "attributes" && m.target instanceof Element) {
+          if (m.attributeName === "disabled") {
+            unlockDisabledTextControl(m.target);
+          }
+          continue;
+        }
+        for (const node of m.addedNodes) {
+          if (!(node instanceof Element)) continue;
+          unlockDisabledTextControlsIn(node);
+        }
+      }
+    });
+    observer.observe(document.documentElement, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["disabled"]
+    });
+  }
+  function startFormFieldUnlock() {
+    if (typeof document === "undefined") return;
+    if (active) {
+      unlockDisabledTextControlsIn(document);
+      return;
+    }
+    active = true;
+    unlockDisabledTextControlsIn(document);
+    startObserver();
+  }
+
+  // src/lib/allow-copy.js
+  var STYLE_ID = "lcs-allow-copy-style";
+  var HANDLER_EVENTS = (
+    /** @type {const} */
+    [
+      "selectstart",
+      "contextmenu",
+      "dragstart"
+    ]
+  );
+  var CLIPBOARD_EVENTS = (
+    /** @type {const} */
+    ["copy", "cut"]
+  );
+  var INLINE_PROPS = ["oncontextmenu", "onselectstart", "oncopy", "oncut", "ondragstart"];
+  var STYLE_CSS = `
+html, body, *, *::before, *::after {
+  -webkit-user-select: text !important;
+  user-select: text !important;
+}
+[unselectable] {
+  -webkit-user-select: text !important;
+  user-select: text !important;
+}
+`.trim();
+  var active2 = false;
+  var unlockClipboard = false;
+  var observer2 = null;
+  function unlockHandler(e) {
+    e.stopPropagation();
   }
   function clearInlineHandlers(node) {
     for (const prop of INLINE_PROPS) {
@@ -144,22 +169,17 @@ html, body, *, *::before, *::after {
     unlockClipboard = want;
     if (unlockClipboard) addClipboardListeners();
   }
-  function startObserver() {
-    if (observer || !document.documentElement) return;
-    observer = new MutationObserver((mutations) => {
+  function startObserver2() {
+    if (observer2 || !document.documentElement) return;
+    observer2 = new MutationObserver((mutations) => {
       for (const m of mutations) {
         if (m.type === "attributes" && m.target instanceof Element) {
-          if (m.attributeName === "disabled") {
-            unlockDisabledTextControl(m.target);
-          } else {
-            clearInlineHandlers(m.target);
-          }
+          clearInlineHandlers(m.target);
           continue;
         }
         for (const node of m.addedNodes) {
           if (!(node instanceof Element)) continue;
           clearInlineHandlers(node);
-          unlockDisabledTextControlsIn(node);
           for (const el of node.querySelectorAll("*")) {
             for (const prop of INLINE_PROPS) {
               if (el.hasAttribute(prop)) {
@@ -171,40 +191,37 @@ html, body, *, *::before, *::after {
         }
       }
     });
-    observer.observe(document.documentElement, {
+    observer2.observe(document.documentElement, {
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: [...INLINE_PROPS, "disabled"]
+      attributeFilter: [...INLINE_PROPS]
     });
   }
   function stopObserver() {
-    observer?.disconnect();
-    observer = null;
+    observer2?.disconnect();
+    observer2 = null;
   }
   function setAllowCopyActive(on, { unlockClipboard: wantClip = false } = {}) {
     if (on) {
-      if (active) {
+      if (active2) {
         clearRootHandlers();
-        unlockDisabledTextControlsIn(document);
         syncClipboardUnlock(wantClip);
         return;
       }
-      active = true;
+      active2 = true;
       injectStyle();
       clearRootHandlers();
-      unlockDisabledTextControlsIn(document);
       addSelectionListeners();
       syncClipboardUnlock(wantClip);
-      startObserver();
+      startObserver2();
       return;
     }
-    if (!active) return;
-    active = false;
+    if (!active2) return;
+    active2 = false;
     removeSelectionListeners();
     syncClipboardUnlock(false);
     stopObserver();
-    restoreDisabledTextControls();
     removeStyle();
   }
 
@@ -285,23 +302,6 @@ html, body, *, *::before, *::after {
         el.remove();
       }
     }
-  }
-
-  // src/lib/form-copy.js
-  function getFormControlCopyText(doc = typeof document !== "undefined" ? document : null) {
-    if (!doc) return "";
-    const el = doc.activeElement;
-    if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
-      return "";
-    }
-    try {
-      const { value, selectionStart: a, selectionEnd: b } = el;
-      if (typeof a === "number" && typeof b === "number" && b > a) {
-        return value.slice(a, b);
-      }
-    } catch {
-    }
-    return "";
   }
 
   // src/lib/delimiters.js
@@ -637,12 +637,12 @@ html, body, *, *::before, *::after {
   }
 
   // src/lib/copy-payload.js
-  function resolveProsePlain(selection, hasLive, cachedPlain2, liveFrag = null) {
+  function resolveProsePlain(selection, hasLive, cachedPlain, liveFrag = null) {
     if (hasLive) {
       const fromSel = cleanupText(selection?.toString() || "");
       if (fromSel) return fromSel;
     }
-    const fromCache = cleanupText(cachedPlain2 || "");
+    const fromCache = cleanupText(cachedPlain || "");
     if (fromCache) return fromCache;
     if (liveFrag) {
       const fromFrag = serializePlain(
@@ -692,8 +692,8 @@ html, body, *, *::before, *::after {
   }
   function buildLatexPayload({
     style = "dollar",
-    cachedFrag: cachedFrag2 = null,
-    cachedPlain: cachedPlain2 = ""
+    cachedFrag = null,
+    cachedPlain = ""
   } = {}) {
     const selection = typeof window !== "undefined" ? window.getSelection() : null;
     const hasLive = Boolean(
@@ -711,38 +711,38 @@ html, body, *, *::before, *::after {
       } catch {
         frag = null;
       }
-      const plain2 = resolveProsePlain(selection, true, cachedPlain2, frag);
+      const plain2 = resolveProsePlain(selection, true, cachedPlain, frag);
       if (!plain2) return null;
       return { plain: plain2, html: latexHtmlFromFragOrPlain(frag, plain2) };
     }
-    if (cachedFrag2 && selectionHasMath(cachedFrag2)) {
+    if (cachedFrag && selectionHasMath(cachedFrag)) {
       try {
         const frag = (
           /** @type {DocumentFragment} */
-          cachedFrag2.cloneNode(true)
+          cachedFrag.cloneNode(true)
         );
         const fromMath = payloadFromMathFrag(frag, style);
         if (fromMath) return fromMath;
       } catch {
       }
     }
-    const plain = resolveProsePlain(null, false, cachedPlain2, cachedFrag2);
+    const plain = resolveProsePlain(null, false, cachedPlain, cachedFrag);
     if (!plain) return null;
     return {
       plain,
-      html: latexHtmlFromFragOrPlain(cachedFrag2, plain)
+      html: latexHtmlFromFragOrPlain(cachedFrag, plain)
     };
   }
-  function buildRichPayload({ cachedFrag: cachedFrag2 = null, cachedPlain: cachedPlain2 = "" } = {}) {
+  function buildRichPayload({ cachedFrag = null, cachedPlain = "" } = {}) {
     const selection = typeof window !== "undefined" ? window.getSelection() : null;
     const hasLive = Boolean(
       selection && selection.rangeCount > 0 && !selection.isCollapsed
     );
-    const frag = hasLive ? cloneSelectionFragment(selection) : cachedFrag2 ? (
+    const frag = hasLive ? cloneSelectionFragment(selection) : cachedFrag ? (
       /** @type {DocumentFragment} */
-      cachedFrag2.cloneNode(true)
+      cachedFrag.cloneNode(true)
     ) : null;
-    const plain = resolveProsePlain(selection, hasLive, cachedPlain2, frag);
+    const plain = resolveProsePlain(selection, hasLive, cachedPlain, frag);
     if (!plain && !frag) return null;
     if (!plain) return null;
     const html = (() => {
@@ -770,6 +770,176 @@ html, body, *, *::before, *::after {
       cachedFrag: cache.cachedFrag ?? null,
       cachedPlain: cache.cachedPlain ?? ""
     });
+  }
+
+  // src/lib/form-copy.js
+  function isTextField(el) {
+    return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
+  }
+  function fieldFromEventTarget(t) {
+    if (isTextField(t)) return t;
+    if (t instanceof Element) {
+      const el = t.closest("input, textarea");
+      if (isTextField(el)) return el;
+    }
+    return null;
+  }
+  function fieldHasValue(el) {
+    try {
+      return Boolean(el.value);
+    } catch {
+      return false;
+    }
+  }
+  function rectContains(rect, x, y, pad = 2) {
+    return x >= rect.left - pad && x <= rect.right + pad && y >= rect.top - pad && y <= rect.bottom + pad;
+  }
+  function pickTextField(candidates) {
+    let fallback = null;
+    for (const el of candidates) {
+      if (!isTextField(el)) continue;
+      if (fieldHasValue(el)) return el;
+      if (!fallback) fallback = el;
+    }
+    return fallback;
+  }
+  function findTextFieldAtPoint(doc = typeof document !== "undefined" ? document : null, x, y) {
+    if (!doc) return null;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    try {
+      if (typeof doc.elementsFromPoint === "function") {
+        const fromStack = pickTextField(doc.elementsFromPoint(x, y));
+        if (fromStack) return fromStack;
+      }
+    } catch {
+    }
+    try {
+      const hits = [];
+      for (const el of doc.querySelectorAll("input, textarea")) {
+        if (!isTextField(el)) continue;
+        let rect;
+        try {
+          rect = el.getBoundingClientRect();
+        } catch {
+          continue;
+        }
+        if (rect.width <= 0 || rect.height <= 0) continue;
+        if (rectContains(rect, x, y)) hits.push(el);
+      }
+      return pickTextField(hits);
+    } catch {
+      return null;
+    }
+  }
+  function textFromField(el) {
+    try {
+      const { value, selectionStart: a, selectionEnd: b } = el;
+      if (typeof a === "number" && typeof b === "number" && b > a) {
+        return value.slice(a, b);
+      }
+      return "";
+    } catch {
+      return "";
+    }
+  }
+  function getFormControlCopyText(doc = typeof document !== "undefined" ? document : null, eventTarget = null) {
+    if (!doc) return "";
+    const direct = isTextField(eventTarget) ? eventTarget : isTextField(doc.activeElement) ? doc.activeElement : null;
+    if (direct) {
+      const t = textFromField(direct);
+      if (t) return t;
+    }
+    return "";
+  }
+  function focusFieldForSelection(field) {
+    try {
+      if (typeof field.focus === "function") {
+        field.focus({ preventScroll: true });
+      }
+    } catch {
+      try {
+        field.focus();
+      } catch {
+      }
+    }
+  }
+
+  // src/lib/copy-session.js
+  var memorySnapshot = null;
+  function makeSnapshot(plain, html, source) {
+    const cleaned = cleanupText(plain);
+    if (!cleaned) return null;
+    return {
+      source,
+      plain: cleaned,
+      html: html || plainTextToClipboardHtml(cleaned),
+      updatedAt: Date.now()
+    };
+  }
+  function store(snap) {
+    memorySnapshot = snap;
+    return memorySnapshot;
+  }
+  function readLiveFieldPayload(eventTarget = null) {
+    const raw = getFormControlCopyText(
+      typeof document !== "undefined" ? document : null,
+      eventTarget
+    );
+    if (!raw) return null;
+    return makeSnapshot(raw, plainTextToClipboardHtml(cleanupText(raw)), "field");
+  }
+  function readLiveDomPayload(settings2) {
+    const sel = typeof window !== "undefined" ? window.getSelection?.() ?? null : null;
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return null;
+    if (!String(sel).trim()) return null;
+    try {
+      const payload = buildCopyPayload(settings2, {
+        cachedFrag: null,
+        cachedPlain: ""
+      });
+      if (!payload?.plain) return null;
+      return makeSnapshot(payload.plain, payload.html, "dom");
+    } catch {
+      return null;
+    }
+  }
+  function readLiveSelection(settings2, eventTarget = null) {
+    const field = readLiveFieldPayload(eventTarget) || (eventTarget == null && isTextField(
+      typeof document !== "undefined" ? document.activeElement : null
+    ) ? readLiveFieldPayload(document.activeElement) : null);
+    if (field) return field;
+    if (isTextField(eventTarget) || eventTarget == null && isTextField(
+      typeof document !== "undefined" ? document.activeElement : null
+    )) {
+      return null;
+    }
+    return readLiveDomPayload(settings2);
+  }
+  function commitSelection(settings2, eventTarget = null) {
+    const snap = readLiveSelection(settings2, eventTarget);
+    if (!snap) return null;
+    return store(snap);
+  }
+  function getLiveCopyPayload(settings2, eventTarget = null) {
+    const live = readLiveSelection(settings2, eventTarget);
+    if (live) store(live);
+    return live;
+  }
+  function getCopyPayload(settings2, eventTarget = null) {
+    const live = readLiveSelection(settings2, eventTarget);
+    if (live) {
+      store(live);
+      return live;
+    }
+    return memorySnapshot;
+  }
+  function shouldPublishSnapshot(win = typeof window !== "undefined" ? window : null) {
+    if (!win) return false;
+    try {
+      return win === win.top;
+    } catch {
+      return false;
+    }
   }
 
   // src/lib/settings.js
@@ -830,13 +1000,55 @@ html, body, *, *::before, *::after {
 
   // src/content/content.js
   var settings = { ...DEFAULT_SETTINGS, allowCopyHosts: [] };
-  var cachedFrag = null;
-  var cachedPlain = "";
+  var SELECTIONCHANGE_DEBOUNCE_MS = 120;
+  var selectionChangeTimer = null;
+  function focusFieldUnderPointer(e) {
+    const fromTarget = fieldFromEventTarget(e.target);
+    if (fromTarget) {
+      focusFieldForSelection(fromTarget);
+      return;
+    }
+    const fromPoint = findTextFieldAtPoint(document, e.clientX, e.clientY);
+    if (fromPoint) focusFieldForSelection(fromPoint);
+  }
   function applyAllowCopy(s) {
     const host = typeof location !== "undefined" ? location.hostname : "";
     const on = isAllowCopyHost(s.allowCopyHosts, host);
     setAllowCopyActive(on, { unlockClipboard: on && !s.enabled });
   }
+  function publishSnapshot(snap) {
+    if (!snap?.plain) return;
+    if (!shouldPublishSnapshot()) return;
+    try {
+      chrome.runtime.sendMessage({
+        type: "PUBLISH_COPY_SNAPSHOT",
+        snapshot: {
+          source: snap.source,
+          plain: snap.plain,
+          html: snap.html,
+          updatedAt: snap.updatedAt
+        }
+      });
+    } catch {
+    }
+  }
+  function writeSelection(eventTarget = null) {
+    const snap = commitSelection(settings, eventTarget);
+    if (snap) publishSnapshot(snap);
+    return snap;
+  }
+  function flushSelectionChange() {
+    selectionChangeTimer = null;
+    writeSelection();
+  }
+  function scheduleSelectionChange() {
+    if (selectionChangeTimer != null) clearTimeout(selectionChangeTimer);
+    selectionChangeTimer = setTimeout(
+      flushSelectionChange,
+      SELECTIONCHANGE_DEBOUNCE_MS
+    );
+  }
+  startFormFieldUnlock();
   loadSettings().then((s) => {
     settings = s;
     applyAllowCopy(s);
@@ -845,28 +1057,6 @@ html, body, *, *::before, *::after {
     settings = s;
     applyAllowCopy(s);
   });
-  function cacheSelection() {
-    const selection = window.getSelection();
-    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return;
-    const plain = selection.toString();
-    if (!plain) return;
-    const frag = cloneSelectionFragment(selection);
-    if (!frag) return;
-    cachedFrag = frag;
-    cachedPlain = plain;
-  }
-  function hasLiveSelection() {
-    const selection = window.getSelection();
-    return Boolean(selection && selection.rangeCount > 0 && !selection.isCollapsed);
-  }
-  function lastResortPayload() {
-    const fromInput = getFormControlCopyText();
-    const selection = window.getSelection();
-    const raw = fromInput || (selection && !selection.isCollapsed ? selection.toString() : "") || cachedPlain || "";
-    const plain = cleanupText(raw);
-    if (!plain) return null;
-    return { plain, html: plainTextToClipboardHtml(plain) };
-  }
   function writeClipboard(e, plain, html) {
     try {
       e.clipboardData.setData("text/plain", plain);
@@ -878,60 +1068,68 @@ html, body, *, *::before, *::after {
     } catch {
     }
     e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
     return true;
   }
   function onCopy(e) {
     if (!settings.enabled) return;
     if (!e.clipboardData) return;
-    const fromInput = getFormControlCopyText();
-    if (fromInput) {
-      const plain = cleanupText(fromInput);
-      if (plain) {
-        writeClipboard(e, plain, plainTextToClipboardHtml(plain));
-        return;
-      }
-    }
-    if (!hasLiveSelection() && !cachedPlain && !cachedFrag) return;
-    let payload = null;
-    try {
-      payload = buildCopyPayload(settings, { cachedFrag, cachedPlain });
-    } catch {
-      payload = null;
-    }
-    if (!payload?.plain) {
-      payload = lastResortPayload();
-    }
+    const payload = getLiveCopyPayload(settings, e.target);
     if (!payload?.plain) return;
+    publishSnapshot(payload);
     writeClipboard(e, payload.plain, payload.html || payload.plain);
   }
-  window.addEventListener("copy", onCopy, false);
-  document.addEventListener("mouseup", cacheSelection, true);
-  document.addEventListener("keyup", cacheSelection, true);
-  document.addEventListener("selectionchange", cacheSelection);
+  function onFocusOut(e) {
+    if (!isTextField(e.target)) return;
+    if (!textFromField(e.target)) return;
+    if (selectionChangeTimer != null) {
+      clearTimeout(selectionChangeTimer);
+      selectionChangeTimer = null;
+    }
+    writeSelection(e.target);
+  }
+  function onMouseDown(e) {
+    focusFieldUnderPointer(e);
+  }
+  function onMouseUp(e) {
+    if (selectionChangeTimer != null) {
+      clearTimeout(selectionChangeTimer);
+      selectionChangeTimer = null;
+    }
+    writeSelection(e.target);
+  }
+  function onKeyUp(e) {
+    if (selectionChangeTimer != null) {
+      clearTimeout(selectionChangeTimer);
+      selectionChangeTimer = null;
+    }
+    writeSelection(e.target);
+  }
+  function onSelectionChange() {
+    scheduleSelectionChange();
+  }
+  window.addEventListener("copy", onCopy, true);
+  document.addEventListener("focusout", onFocusOut, true);
+  document.addEventListener("mousedown", onMouseDown, true);
+  document.addEventListener("mouseup", onMouseUp, true);
+  document.addEventListener("keyup", onKeyUp, true);
+  document.addEventListener("selectionchange", onSelectionChange);
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (!message || message.type !== "COPY_SELECTION") return void 0;
     try {
-      const fromInput = getFormControlCopyText();
-      if (fromInput) {
-        const plain = cleanupText(fromInput);
-        if (plain) {
-          sendResponse({
-            ok: true,
-            plain,
-            html: plainTextToClipboardHtml(plain)
-          });
-          return false;
-        }
-      }
-      let payload = buildCopyPayload(settings, { cachedFrag, cachedPlain });
-      if (!payload?.plain) {
-        payload = lastResortPayload();
-      }
+      const payload = getCopyPayload(settings);
       if (!payload?.plain) {
         sendResponse({ ok: false, error: "Nothing selected" });
         return false;
       }
-      sendResponse({ ok: true, plain: payload.plain, html: payload.html });
+      sendResponse({
+        ok: true,
+        plain: payload.plain,
+        html: payload.html,
+        source: payload.source,
+        updatedAt: payload.updatedAt
+      });
     } catch (err) {
       sendResponse({
         ok: false,

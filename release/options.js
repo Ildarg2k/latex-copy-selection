@@ -148,18 +148,34 @@
         showCopyStatus("No active tab", "err");
         return;
       }
-      let response;
-      try {
-        response = await chrome.tabs.sendMessage(tab.id, { type: "COPY_SELECTION" });
-      } catch {
-        showCopyStatus("Open a normal web page and select text", "err");
+      let fromContent;
+      let fromSession;
+      const contentPromise = chrome.tabs.sendMessage(tab.id, { type: "COPY_SELECTION" }).catch(() => void 0);
+      const sessionPromise = chrome.runtime.sendMessage({ type: "GET_COPY_SNAPSHOT", tabId: tab.id }).catch(() => void 0);
+      [fromContent, fromSession] = await Promise.all([contentPromise, sessionPromise]);
+      const candidates = [fromContent, fromSession].filter(
+        (r) => r?.ok && r.plain
+      );
+      if (candidates.length === 0) {
+        showCopyStatus(
+          fromContent?.error || fromSession?.error || "Nothing selected",
+          "err"
+        );
         return;
       }
-      if (!response?.ok || !response.plain) {
-        showCopyStatus(response?.error || "Nothing selected", "err");
+      candidates.sort((a, b) => {
+        const dt = (b.updatedAt ?? 0) - (a.updatedAt ?? 0);
+        if (dt !== 0) return dt;
+        if (a === fromContent) return -1;
+        if (b === fromContent) return 1;
+        return 0;
+      });
+      const best = candidates[0];
+      if (!best?.plain) {
+        showCopyStatus("Nothing selected", "err");
         return;
       }
-      await writeClipboard(response.plain, response.html || response.plain);
+      await writeClipboard(best.plain, best.html || best.plain);
       window.close();
     } catch (err) {
       showCopyStatus(err instanceof Error ? err.message : "Copy failed", "err");

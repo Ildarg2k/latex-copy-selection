@@ -94,21 +94,47 @@ async function copySelection() {
       return;
     }
 
-    /** @type {{ ok: boolean, plain?: string, html?: string, error?: string }} */
-    let response;
-    try {
-      response = await chrome.tabs.sendMessage(tab.id, { type: 'COPY_SELECTION' });
-    } catch {
-      showCopyStatus('Open a normal web page and select text', 'err');
+    /** @type {{ ok: boolean, plain?: string, html?: string, error?: string, updatedAt?: number } | undefined} */
+    let fromContent;
+    /** @type {{ ok: boolean, plain?: string, html?: string, error?: string, updatedAt?: number } | undefined} */
+    let fromSession;
+
+    const contentPromise = chrome.tabs
+      .sendMessage(tab.id, { type: 'COPY_SELECTION' })
+      .catch(() => undefined);
+    const sessionPromise = chrome.runtime
+      .sendMessage({ type: 'GET_COPY_SNAPSHOT', tabId: tab.id })
+      .catch(() => undefined);
+
+    [fromContent, fromSession] = await Promise.all([contentPromise, sessionPromise]);
+
+    /** @type {{ ok: boolean, plain?: string, html?: string, updatedAt?: number }[]} */
+    const candidates = [fromContent, fromSession].filter(
+      (r) => r?.ok && r.plain
+    );
+    if (candidates.length === 0) {
+      showCopyStatus(
+        fromContent?.error || fromSession?.error || 'Nothing selected',
+        'err'
+      );
       return;
     }
 
-    if (!response?.ok || !response.plain) {
-      showCopyStatus(response?.error || 'Nothing selected', 'err');
+    candidates.sort((a, b) => {
+      const dt = (b.updatedAt ?? 0) - (a.updatedAt ?? 0);
+      if (dt !== 0) return dt;
+      if (a === fromContent) return -1;
+      if (b === fromContent) return 1;
+      return 0;
+    });
+    const best = candidates[0];
+
+    if (!best?.plain) {
+      showCopyStatus('Nothing selected', 'err');
       return;
     }
 
-    await writeClipboard(response.plain, response.html || response.plain);
+    await writeClipboard(best.plain, best.html || best.plain);
     window.close();
   } catch (err) {
     showCopyStatus(err instanceof Error ? err.message : 'Copy failed', 'err');

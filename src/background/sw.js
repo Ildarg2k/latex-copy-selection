@@ -95,4 +95,72 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (changes.allowCopyHosts) refreshActiveBadge();
 });
 
+/**
+ * @param {number} tabId
+ * @returns {string}
+ */
+function snapKey(tabId) {
+  return `copySnap:${tabId}`;
+}
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (!message || typeof message !== 'object') return undefined;
+
+  if (message.type === 'PUBLISH_COPY_SNAPSHOT') {
+    const tabId = sender.tab?.id;
+    const snap = message.snapshot;
+    if (tabId == null || !snap?.plain) return false;
+    const prevKey = snapKey(tabId);
+    chrome.storage.session.get(prevKey).then((stored) => {
+      const prev = stored[prevKey];
+      const prevAt = typeof prev?.updatedAt === 'number' ? prev.updatedAt : 0;
+      const nextAt = typeof snap.updatedAt === 'number' ? snap.updatedAt : 0;
+      if (prev?.plain && prevAt > nextAt) {
+        sendResponse({ ok: true, kept: 'previous' });
+        return;
+      }
+      chrome.storage.session
+        .set({
+          [prevKey]: {
+            source: snap.source === 'field' ? 'field' : 'dom',
+            plain: String(snap.plain),
+            html: String(snap.html || snap.plain),
+            updatedAt: nextAt || Date.now(),
+          },
+        })
+        .then(() => sendResponse({ ok: true }))
+        .catch(() => sendResponse({ ok: false }));
+    });
+    return true;
+  }
+
+  if (message.type === 'GET_COPY_SNAPSHOT') {
+    const tabId = message.tabId;
+    if (typeof tabId !== 'number') {
+      sendResponse({ ok: false, error: 'No tabId' });
+      return false;
+    }
+    chrome.storage.session
+      .get(snapKey(tabId))
+      .then((stored) => {
+        const snap = stored[snapKey(tabId)];
+        if (!snap?.plain) {
+          sendResponse({ ok: false, error: 'Nothing selected' });
+          return;
+        }
+        sendResponse({
+          ok: true,
+          plain: snap.plain,
+          html: snap.html,
+          source: snap.source,
+          updatedAt: snap.updatedAt,
+        });
+      })
+      .catch(() => sendResponse({ ok: false, error: 'Storage error' }));
+    return true;
+  }
+
+  return undefined;
+});
+
 refreshActiveBadge();
