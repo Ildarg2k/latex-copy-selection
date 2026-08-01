@@ -104,6 +104,18 @@ describe('MathJax and data-attrs', () => {
     expect(plain).toContain('$n^2$');
     expect(plain).toContain('$$\\sum_{i=1}^n i$$');
     expect(plain).toContain('$x_1$');
+    expect(plain).toContain('$a_n$');
+    expect(plain).toContain('$$E=mc^2$$');
+  });
+
+  it('extracts Gemini / Google XPM data-xpm-latex', () => {
+    const root = loadFixture('gemini-xpm.html');
+    const plain = rewriteAndPlain(root);
+    expect(plain).toContain('$0.5$');
+    expect(plain).toContain('$\\frac{1}{2}$');
+    expect(plain).toMatch(/вероятность\s*\$0\.5\$\s*\)/);
+    expect(plain).not.toContain('data-xpm');
+    expect(plain).not.toContain('user-select');
   });
 });
 

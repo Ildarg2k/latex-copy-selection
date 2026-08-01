@@ -19,7 +19,7 @@ export function findMathmlHits(scope) {
     if (!(math instanceof Element)) continue;
     if (
       math.closest(
-        '.katex, .katex-display, mjx-container, .MathJax, .MathJax_Display, [data-lcs-mjax-group="1"]'
+        '.katex, .katex-display, mjx-container, .MathJax, .MathJax_Display, [data-lcs-mjax-group="1"], [data-xpm-copy-root]'
       )
     ) {
       continue;

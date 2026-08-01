@@ -455,7 +455,7 @@ html, body, *, *::before, *::after {
     for (const math of nodes) {
       if (!(math instanceof Element)) continue;
       if (math.closest(
-        '.katex, .katex-display, mjx-container, .MathJax, .MathJax_Display, [data-lcs-mjax-group="1"]'
+        '.katex, .katex-display, mjx-container, .MathJax, .MathJax_Display, [data-lcs-mjax-group="1"], [data-xpm-copy-root]'
       )) {
         continue;
       }
@@ -471,13 +471,29 @@ html, body, *, *::before, *::after {
   }
 
   // src/lib/sources/data-attrs.js
-  var ATTRS = ["data-math", "data-latex", "data-tex"];
+  var ATTRS = [
+    "data-math",
+    "data-latex",
+    "data-tex",
+    "data-xpm-latex",
+    "data-formula",
+    "data-equation"
+  ];
   function isDisplayHint(el) {
     const d = (el.getAttribute("data-display") || "").toLowerCase();
     if (d === "true" || d === "block" || d === "display") return true;
-    if (el.classList?.contains("display") || el.classList?.contains("math-display")) return true;
+    if (el.classList?.contains("display") || el.classList?.contains("math-display") || el.classList?.contains("math-block")) {
+      return true;
+    }
     if (el.getAttribute("display") === "block") return true;
     return false;
+  }
+  function ownTexAttr(el) {
+    for (const name of ATTRS) {
+      const v = (el.getAttribute(name) || "").trim();
+      if (v) return v;
+    }
+    return null;
   }
   function findDataAttrHits(scope, claimed) {
     const hits = [];
@@ -495,20 +511,17 @@ html, body, *, *::before, *::after {
           continue;
         }
       }
-      let tex = null;
-      for (const name of ATTRS) {
-        const v = el.getAttribute(name);
-        if (v && v.trim()) {
-          tex = v.trim();
-          break;
-        }
-      }
+      let tex = ownTexAttr(el);
       if (!tex && el.classList.contains("ltx_Math")) {
         tex = (el.getAttribute("alttext") || "").trim() || null;
       }
       if (!tex) continue;
       if (/^https?:\/\//i.test(tex)) continue;
-      hits.push({ tex, display: isDisplayHint(el), root: el });
+      const xpmRoot = el.closest?.("[data-xpm-copy-root]");
+      const root = xpmRoot instanceof Element ? xpmRoot : el;
+      if (claimed.has(root)) continue;
+      const display = isDisplayHint(root) || isDisplayHint(el);
+      hits.push({ tex, display, root });
     }
     return hits;
   }

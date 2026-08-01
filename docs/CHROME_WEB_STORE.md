@@ -82,7 +82,7 @@ Copy web math as portable LaTeX. Select text with KaTeX/MathJax → Ctrl+C → p
 LaTeX Copy Selection rewrites your current text selection on Copy so rendered math becomes portable LaTeX in the clipboard.
 
 How to use
-1. Select a paragraph that includes formulas (KaTeX, MathJax, MathML, or data-latex attributes).
+1. Select a paragraph that includes formulas (KaTeX, MathJax, MathML, Gemini XPM, or data-latex attributes).
 2. Press Ctrl+C / Cmd+C.
 3. Paste into Obsidian, Markdown, Overleaf, Telegram, or similar.
 
@@ -95,7 +95,8 @@ Supported sources
 • MathJax v2/v3
 • Wikipedia-style MathML (alttext / annotations)
 • LaTeXML / arXiv HTML (.ltx_Math, data-latex)
-• Generic data-math / data-latex / data-tex
+• Gemini / Google XPM (data-xpm-latex)
+• Generic data-math / data-latex / data-tex / data-formula / data-equation
 
 Privacy
 • No telemetry, no accounts, no remote code for core logic.

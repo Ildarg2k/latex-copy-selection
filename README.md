@@ -23,7 +23,7 @@ npm run build   # writes dist/ and packs release/
 
 ## Usage
 
-1. Open any page that renders math with KaTeX, MathJax, or `data-latex` / `data-tex` / `data-math` attributes.
+1. Open any page that renders math with KaTeX, MathJax, Gemini/Google XPM, or TeX-bearing `data-*` attributes.
 2. Select text that includes formulas.
 3. Copy with the extension popup **Copy selection** button, or **Ctrl+C** / **Cmd+C**.
 4. Paste elsewhere — formulas appear as LaTeX delimiters.
@@ -51,9 +51,10 @@ Click the extension icon for the popup:
 | **MathJax v2** | `script[type^=math/tex]` + `.MathJax` / `.MathJax_Display` / preview grouping |
 | **MathML / Wikipedia** | `<math alttext>` / TeX annotations, `.mwe-math-element` |
 | **LaTeXML / arXiv HTML** | `.ltx_Math`, `data-latex` / `alttext` |
-| **Generic** | `[data-math]`, `[data-latex]`, `[data-tex]` |
+| **Gemini / Google XPM** | `[data-xpm-latex]` inside `[data-xpm-copy-root]` (replaces SVG + MathML chrome) |
+| **Generic** | `[data-math]`, `[data-latex]`, `[data-tex]`, `[data-formula]`, `[data-equation]` |
 
-Works on **most sites that keep TeX source in the DOM**. Image-only or fully stripped renderers will not yield LaTeX.
+Works on **most sites that keep TeX source in the DOM**. Image-only or fully stripped renderers will not yield LaTeX. New popular TeX-in-DOM hosts: add a fixture + hit rule (no site-specific clipboard hacks).
 
 Extra cleanup: Stepik soft-lock fragments; empty NBSP wrappers; `\tag{…}` / `\tag*{…}` stripped from copied TeX (notes-friendly).
 

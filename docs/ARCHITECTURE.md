@@ -82,10 +82,13 @@ Why both MIME types carry LaTeX-oriented text: many rich editors prefer HTML ove
 2. `collectMathHits` (non-overlapping roots):
    - KaTeX (`.katex` / `.math-tex` + `application/x-tex` annotation)
    - MathJax v2/v3 (`script[type^=math/tex]`, `mjx-container`, …)
-   - Standalone MathML / Wikipedia `.mwe-math-element`
-   - Generic `[data-math|data-latex|data-tex]`, `.ltx_Math`
+   - Standalone MathML / Wikipedia `.mwe-math-element` (skip trees inside `[data-xpm-copy-root]`)
+   - Generic `[data-math|data-latex|data-tex|data-xpm-latex|data-formula|data-equation]`, `.ltx_Math`
+   - Gemini / Google XPM: TeX from `data-xpm-latex`, replace root `[data-xpm-copy-root]`
 3. For plain path: replace roots with delimiter-wrapped TeX; serialize + cleanup.
 4. For HTML path: rewrite math in place; keep media; cleanup soft-lock only in non-math text nodes.
+
+New popular sources: prefer TeX-in-DOM (`data-*` / annotation / script) with a fixture + hit finder. Avoid site-specific `clipboard.write` hooks unless selection extract is impossible.
 
 ## Build / test
 
