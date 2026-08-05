@@ -320,12 +320,22 @@ html, body, *, *::before, *::after {
   }
 
   // src/lib/sources/katex.js
+  function normalizeAnnotationTex(raw) {
+    let t = String(raw ?? "");
+    t = t.replace(/\\\u2009/g, "\\,");
+    t = t.replace(/\\\u200a/gi, "\\:");
+    t = t.replace(/\\\u205f/g, "\\;");
+    t = t.replace(/\(\u2009(?=[\^\\])/g, "(\\,");
+    t = t.replace(/[\t\r\n]+/g, " ");
+    t = t.replace(/ {2,}/g, " ");
+    return t.trim();
+  }
   function texFromAnnotation(root) {
     const annotations = root.querySelectorAll?.("annotation") ?? [];
     for (const ann of annotations) {
       const enc = (ann.getAttribute("encoding") || "").trim().toLowerCase();
       if (enc === "application/x-tex" || enc === "application/x-latex" || enc === "text/x-tex") {
-        const tex = (ann.textContent || "").replace(/\s+/g, " ").trim();
+        const tex = normalizeAnnotationTex(ann.textContent || "");
         if (tex) return tex;
       }
     }

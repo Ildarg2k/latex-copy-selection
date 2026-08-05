@@ -3,6 +3,28 @@
  */
 
 /**
+ * KaTeX often encodes `\,` / `\:` / `\;` in annotation as `\` + a Unicode
+ * space (U+2009 / U+200A / U+205F). A naive `\s+` collapse turns those into
+ * broken `\ ` (backslash + ordinary space). Restore TeX spacing commands first.
+ *
+ * @param {string} raw
+ * @returns {string}
+ */
+export function normalizeAnnotationTex(raw) {
+  let t = String(raw ?? '');
+  // Restore thin/medium/thick space after a single backslash
+  t = t.replace(/\\\u2009/g, '\\,');
+  t = t.replace(/\\\u200a/gi, '\\:');
+  t = t.replace(/\\\u205f/g, '\\;');
+  // Also: bare thin space right after `(` before `^` (KaTeX `(\,^\circ`)
+  t = t.replace(/\(\u2009(?=[\^\\])/g, '(\\,');
+  // Collapse newlines / tabs / runs of ordinary ASCII space only — keep `\,`
+  t = t.replace(/[\t\r\n]+/g, ' ');
+  t = t.replace(/ {2,}/g, ' ');
+  return t.trim();
+}
+
+/**
  * Read TeX from a MathML annotation if present.
  * @param {ParentNode} root
  * @returns {string | null}
@@ -16,7 +38,7 @@ export function texFromAnnotation(root) {
       enc === 'application/x-latex' ||
       enc === 'text/x-tex'
     ) {
-      const tex = (ann.textContent || '').replace(/\s+/g, ' ').trim();
+      const tex = normalizeAnnotationTex(ann.textContent || '');
       if (tex) return tex;
     }
   }

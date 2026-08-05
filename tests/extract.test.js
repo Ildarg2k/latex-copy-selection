@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { cleanupText, plainTextToClipboardHtml } from '../src/lib/cleanup.js';
 import { stripEquationTags, wrapLatex } from '../src/lib/delimiters.js';
 import { rewriteMathInPlace, selectionHasMath } from '../src/lib/extract.js';
+import { normalizeAnnotationTex } from '../src/lib/sources/katex.js';
 import { buildClipboardFromSelection, serializePlain } from '../src/lib/selection.js';
 import { buildLatexPayload, buildRichPayload } from '../src/lib/copy-payload.js';
 import { normalizeClipboardMode, isAllowCopyHost, normalizeAllowCopyHosts, withAllowCopyHost } from '../src/lib/settings.js';
@@ -193,6 +194,37 @@ describe('clipboard dual formats', () => {
       /равна \$7\$, высота равна \$6\$\. Найдите/
     );
     expect(payload.html).not.toContain('math-tex');
+    expect(payload.html).not.toContain('class="katex"');
+  });
+
+  it('restores KaTeX thin-space commands from Unicode spaces in annotation', () => {
+    expect(normalizeAnnotationTex(`0\\\u2009^\\circ \\textrm{C}`)).toBe(
+      '0\\,^\\circ \\textrm{C}'
+    );
+    expect(
+      normalizeAnnotationTex(`\\alpha= 1.2\\cdot 10^{ - 5}(\\\u2009^\\circ \\textrm{C})^{-1}`)
+    ).toBe('\\alpha= 1.2\\cdot 10^{ - 5}(\\,^\\circ \\textrm{C})^{-1}');
+    expect(normalizeAnnotationTex(`a\\\u200A b`)).toBe('a\\: b');
+    expect(normalizeAnnotationTex(`a\\\u205F b`)).toBe('a\\; b');
+  });
+
+  it('Stepik rail expansion keeps \\, not broken \\ space', () => {
+    const root = loadFixture('stepik-rail-expansion.html');
+    const payload = buildClipboardFromSelection({ root, style: 'dollar' });
+    expect(payload).not.toBeNull();
+    expect(payload.plain).toContain('$0\\,^\\circ \\textrm{C}$');
+    expect(payload.plain).not.toMatch(/\$0\\ \^/);
+    expect(payload.plain).toContain('$l_0 =10$');
+    expect(payload.plain).toContain(
+      '$l(t^\\circ ) = l_0 (1 + \\alpha \\cdot t^\\circ )$'
+    );
+    expect(payload.plain).toContain(
+      '$\\alpha= 1.2\\cdot 10^{ - 5}(\\,^\\circ \\textrm{C})^{-1}$'
+    );
+    expect(payload.plain).not.toMatch(/\{\\ \^/);
+    expect(payload.plain).toContain('$t^\\circ$');
+    expect(payload.plain).toContain('$3$');
+    expect(payload.plain).not.toMatch(/\n/);
     expect(payload.html).not.toContain('class="katex"');
   });
 

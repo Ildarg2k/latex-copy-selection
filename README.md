@@ -58,6 +58,8 @@ Works on **most sites that keep TeX source in the DOM**. Image-only or fully str
 
 Extra cleanup: Stepik soft-lock fragments; empty NBSP wrappers; `\tag{…}` / `\tag*{…}` stripped from copied TeX (notes-friendly).
 
+KaTeX annotations sometimes encode thin spaces as `\` + Unicode space; **1.3.3+** restores `\,` / `\:` / `\;` so clipboard TeX matches Stepik source (e.g. `$0\,^\circ \textrm{C}$`). Paste targets that do not implement `\,` may still mis-render — that is a destination-editor issue, not a copy bug.
+
 ## Docs
 
 | Doc | Contents |

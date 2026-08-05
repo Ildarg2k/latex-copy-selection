@@ -86,6 +86,7 @@ Why both MIME types carry LaTeX-oriented text: many rich editors prefer HTML ove
    - Generic `[data-math|data-latex|data-tex|data-xpm-latex|data-formula|data-equation]`, `.ltx_Math`
    - Gemini / Google XPM: TeX from `data-xpm-latex`, replace root `[data-xpm-copy-root]`
 3. For plain path: replace roots with delimiter-wrapped TeX; serialize + cleanup.
+   - KaTeX `annotation` TeX passes through `normalizeAnnotationTex`: restore `\,` / `\:` / `\;` when KaTeX stored Unicode thin/medium/thick spaces after `\`, then collapse only ASCII newlines/tabs/runs of ordinary spaces.
 4. For HTML path: rewrite math in place; keep media; cleanup soft-lock only in non-math text nodes.
 
 New popular sources: prefer TeX-in-DOM (`data-*` / annotation / script) with a fixture + hit finder. Avoid site-specific `clipboard.write` hooks unless selection extract is impossible.
