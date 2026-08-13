@@ -91,6 +91,10 @@
     /** @type {HTMLElement} */
     document.getElementById("copyStatus")
   );
+  var extVersionEl = (
+    /** @type {HTMLElement | null} */
+    document.getElementById("extVersion")
+  );
   var currentHost = "";
   function showSaved() {
     statusEl.hidden = false;
@@ -195,6 +199,13 @@
     allowCopyEl.checked = isAllowCopyHost(s.allowCopyHosts, currentHost);
   }
   async function hydrate() {
+    if (extVersionEl) {
+      const v = chrome.runtime.getManifest()?.version;
+      if (v) {
+        extVersionEl.textContent = `v${v}`;
+        extVersionEl.hidden = false;
+      }
+    }
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     currentHost = hostFromUrl(tab?.url);
     const s = await loadSettings();

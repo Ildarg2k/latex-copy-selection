@@ -110,7 +110,7 @@ for (const size of [16, 32, 48, 128]) {
 writeFileSync(
   join(releaseDir, 'INSTALL.txt'),
   [
-    'LaTeX Copy Selection',
+    `LaTeX Copy Selection v${version}`,
     '',
     'Подробная инструкция на русском (русифицированный Chrome):',
     '  откройте файл  ИНСТРУКЦИЯ.txt  в этой же папке.',
@@ -123,6 +123,8 @@ writeFileSync(
     '',
     'Использование: выделить текст с формулами → значок расширения → Copy',
     '(или Ctrl+C) → вставить.',
+    '',
+    `Версия пакета: ${version} (должна совпадать с chrome://extensions).`,
     '',
   ].join('\n')
 );

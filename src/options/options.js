@@ -12,6 +12,7 @@ const allowCopyHostEl = /** @type {HTMLElement} */ (document.getElementById('all
 const statusEl = /** @type {HTMLElement} */ (document.getElementById('status'));
 const copyBtn = /** @type {HTMLButtonElement} */ (document.getElementById('copyBtn'));
 const copyStatusEl = /** @type {HTMLElement} */ (document.getElementById('copyStatus'));
+const extVersionEl = /** @type {HTMLElement | null} */ (document.getElementById('extVersion'));
 
 /** @type {string} */
 let currentHost = '';
@@ -159,6 +160,13 @@ function syncAllowCopyUi(s) {
 }
 
 async function hydrate() {
+  if (extVersionEl) {
+    const v = chrome.runtime.getManifest()?.version;
+    if (v) {
+      extVersionEl.textContent = `v${v}`;
+      extVersionEl.hidden = false;
+    }
+  }
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   currentHost = hostFromUrl(tab?.url);
   const s = await loadSettings();

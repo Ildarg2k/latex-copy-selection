@@ -46,6 +46,12 @@ h1 {
   line-height: 1.4;
 }
 
+.version-line {
+  margin: -4px 0 10px;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
 .copy-btn {
   display: block;
   width: 100%;

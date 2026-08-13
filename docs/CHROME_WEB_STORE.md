@@ -43,8 +43,10 @@ npm run build
 Then zip the **contents** of `release/` (PowerShell example):
 
 ```powershell
-Compress-Archive -Path .\release\* -DestinationPath .\latex-copy-selection-1.0.0-store.zip
+Compress-Archive -Path .\release\* -DestinationPath ".\latex-copy-selection-$version-store.zip"
 ```
+
+(Replace `$version` with the current `package.json` version, e.g. `1.3.4`.)
 
 Before submitting, Load unpacked `release/` once more and smoke-test copy on a KaTeX page.
 
