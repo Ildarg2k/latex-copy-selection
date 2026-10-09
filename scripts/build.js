@@ -95,7 +95,6 @@ cpSync('dist/options.js', join(releaseDir, 'options.js'));
 cpSync('dist/sw.js', join(releaseDir, 'sw.js'));
 cpSync('src/options/options.css', join(releaseDir, 'options.css'));
 cpSync('LICENSE', join(releaseDir, 'LICENSE'));
-cpSync(join('packaging', 'ИНСТРУКЦИЯ.txt'), join(releaseDir, 'ИНСТРУКЦИЯ.txt'));
 
 const optionsHtml = readFileSync('src/options/options.html', 'utf8').replace(
   'src="../../dist/options.js"',
@@ -112,19 +111,19 @@ writeFileSync(
   [
     `LaTeX Copy Selection v${version}`,
     '',
-    'Подробная инструкция на русском (русифицированный Chrome):',
-    '  откройте файл  ИНСТРУКЦИЯ.txt  в этой же папке.',
+    'Full guide: https://github.com/Ildarg2k/latex-copy-selection',
+    'Русский текст: https://github.com/Ildarg2k/latex-copy-selection/blob/main/README.ru.md',
     '',
-    'Кратко / Quick install:',
+    'Install:',
     '1. chrome://extensions',
-    '2. Включите «Режим разработчика» / Developer mode',
-    '3. «Загрузить распакованное расширение» / Load unpacked',
-    '4. Выберите ЭТУ папку (где лежит manifest.json)',
+    '2. Turn on Developer mode',
+    '3. Load unpacked',
+    '4. Select THIS folder (the one that contains manifest.json)',
     '',
-    'Использование: выделить текст с формулами → значок расширения → Copy',
-    '(или Ctrl+C) → вставить.',
+    'Use: select text with formulas, then the extension icon → Copy',
+    '(or Ctrl+C) → paste.',
     '',
-    `Версия пакета: ${version} (должна совпадать с chrome://extensions).`,
+    `Package version: ${version} (must match chrome://extensions).`,
     '',
   ].join('\n')
 );
