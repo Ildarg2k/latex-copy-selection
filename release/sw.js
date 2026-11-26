@@ -3,11 +3,28 @@
   var DEFAULT_SETTINGS = {
     enabled: true,
     delimiterStyle: "dollar",
-    clipboardMode: "latex",
+    target: "notion",
     allowCopyHosts: []
   };
-  function normalizeClipboardMode(value) {
-    return value === "rich" ? "rich" : "latex";
+  var TARGETS = (
+    /** @type {const} */
+    ["notion", "markdown", "office"]
+  );
+  function normalizeTarget(value, legacyMode) {
+    if (TARGETS.includes(
+      /** @type {ClipboardTarget} */
+      value
+    )) {
+      return (
+        /** @type {ClipboardTarget} */
+        value
+      );
+    }
+    if (value === void 0) {
+      if (legacyMode === "latex") return "markdown";
+      if (legacyMode === "rich") return "office";
+    }
+    return DEFAULT_SETTINGS.target;
   }
   function normalizeAllowCopyHosts(value) {
     if (!Array.isArray(value)) return [];
@@ -33,11 +50,17 @@
   }
   async function loadSettings() {
     try {
-      const raw = await chrome.storage.sync.get(DEFAULT_SETTINGS);
+      const raw = await chrome.storage.sync.get([
+        "enabled",
+        "delimiterStyle",
+        "target",
+        "clipboardMode",
+        "allowCopyHosts"
+      ]);
       return {
         enabled: raw.enabled !== false,
         delimiterStyle: raw.delimiterStyle === "parens" ? "parens" : "dollar",
-        clipboardMode: normalizeClipboardMode(raw.clipboardMode),
+        target: normalizeTarget(raw.target, raw.clipboardMode),
         allowCopyHosts: normalizeAllowCopyHosts(raw.allowCopyHosts)
       };
     } catch {
@@ -91,15 +114,14 @@
     if (tab?.id != null) await updateBadgeForTab(tab.id, tab.url);
   }
   chrome.runtime.onInstalled.addListener(() => {
-    chrome.storage.sync.get(DEFAULT_SETTINGS).then((current) => {
-      chrome.storage.sync.set({
-        enabled: current.enabled ?? DEFAULT_SETTINGS.enabled,
-        delimiterStyle: current.delimiterStyle ?? DEFAULT_SETTINGS.delimiterStyle,
-        clipboardMode: current.clipboardMode ?? DEFAULT_SETTINGS.clipboardMode,
-        allowCopyHosts: normalizeAllowCopyHosts(
-          current.allowCopyHosts ?? DEFAULT_SETTINGS.allowCopyHosts
-        )
+    loadSettings().then(async (current) => {
+      await chrome.storage.sync.set({
+        enabled: current.enabled,
+        delimiterStyle: current.delimiterStyle,
+        target: current.target,
+        allowCopyHosts: normalizeAllowCopyHosts(current.allowCopyHosts)
       });
+      await chrome.storage.sync.remove("clipboardMode");
     });
     refreshActiveBadge();
   });
@@ -120,55 +142,54 @@
   function snapKey(tabId) {
     return `copySnap:${tabId}`;
   }
+  async function readSnapshot(tabId) {
+    const stored = await chrome.storage.session.get(snapKey(tabId));
+    const snap = stored[snapKey(tabId)];
+    return snap?.plain ? snap : null;
+  }
+  async function publishSnapshot(tabId, frameId, snap) {
+    const prev = await readSnapshot(tabId);
+    const nextAt = typeof snap.updatedAt === "number" ? snap.updatedAt : Date.now();
+    if (prev && prev.updatedAt > nextAt) return;
+    await chrome.storage.session.set({
+      [snapKey(tabId)]: {
+        source: snap.source === "field" ? "field" : "dom",
+        plain: String(snap.plain),
+        html: typeof snap.html === "string" && snap.html ? snap.html : null,
+        updatedAt: nextAt,
+        frameId
+      }
+    });
+  }
+  async function copyFromTab(tabId) {
+    const snap = await readSnapshot(tabId);
+    const frameId = snap?.frameId ?? 0;
+    const live = await chrome.tabs.sendMessage(tabId, { type: "COPY_SELECTION" }, { frameId }).catch(() => void 0);
+    if (live?.ok && live.plain) return { ok: true, plain: live.plain, html: live.html ?? null };
+    if (snap) return { ok: true, plain: snap.plain, html: snap.html };
+    return { ok: false, error: "Nothing selected" };
+  }
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (!message || typeof message !== "object") return void 0;
     if (message.type === "PUBLISH_COPY_SNAPSHOT") {
       const tabId = sender.tab?.id;
-      const snap = message.snapshot;
-      if (tabId == null || !snap?.plain) return false;
-      const prevKey = snapKey(tabId);
-      chrome.storage.session.get(prevKey).then((stored) => {
-        const prev = stored[prevKey];
-        const prevAt = typeof prev?.updatedAt === "number" ? prev.updatedAt : 0;
-        const nextAt = typeof snap.updatedAt === "number" ? snap.updatedAt : 0;
-        if (prev?.plain && prevAt > nextAt) {
-          sendResponse({ ok: true, kept: "previous" });
-          return;
-        }
-        chrome.storage.session.set({
-          [prevKey]: {
-            source: snap.source === "field" ? "field" : "dom",
-            plain: String(snap.plain),
-            html: String(snap.html || snap.plain),
-            updatedAt: nextAt || Date.now()
-          }
-        }).then(() => sendResponse({ ok: true })).catch(() => sendResponse({ ok: false }));
-      });
+      if (tabId == null || !message.snapshot?.plain) return false;
+      publishSnapshot(tabId, sender.frameId ?? 0, message.snapshot).then(() => sendResponse({ ok: true })).catch(() => sendResponse({ ok: false }));
       return true;
     }
-    if (message.type === "GET_COPY_SNAPSHOT") {
-      const tabId = message.tabId;
-      if (typeof tabId !== "number") {
+    if (message.type === "COPY_FROM_TAB") {
+      if (typeof message.tabId !== "number") {
         sendResponse({ ok: false, error: "No tabId" });
         return false;
       }
-      chrome.storage.session.get(snapKey(tabId)).then((stored) => {
-        const snap = stored[snapKey(tabId)];
-        if (!snap?.plain) {
-          sendResponse({ ok: false, error: "Nothing selected" });
-          return;
-        }
-        sendResponse({
-          ok: true,
-          plain: snap.plain,
-          html: snap.html,
-          source: snap.source,
-          updatedAt: snap.updatedAt
-        });
-      }).catch(() => sendResponse({ ok: false, error: "Storage error" }));
+      copyFromTab(message.tabId).then(sendResponse).catch(() => sendResponse({ ok: false, error: "Copy failed" }));
       return true;
     }
     return void 0;
+  });
+  chrome.tabs.onRemoved.addListener((tabId) => {
+    chrome.storage.session.remove(snapKey(tabId)).catch(() => {
+    });
   });
   refreshActiveBadge();
 })();

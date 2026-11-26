@@ -1,10 +1,10 @@
 /**
  * @typedef {import('./delimiters.js').DelimiterStyle} DelimiterStyle
- * @typedef {'latex' | 'rich'} ClipboardMode
+ * @typedef {'notion' | 'markdown' | 'office'} ClipboardTarget
  * @typedef {{
  *   enabled: boolean,
  *   delimiterStyle: DelimiterStyle,
- *   clipboardMode: ClipboardMode,
+ *   target: ClipboardTarget,
  *   allowCopyHosts: string[],
  * }} ExtensionSettings
  */
@@ -13,16 +13,26 @@
 export const DEFAULT_SETTINGS = {
   enabled: true,
   delimiterStyle: 'dollar',
-  clipboardMode: 'latex',
+  target: 'notion',
   allowCopyHosts: [],
 };
 
+const TARGETS = /** @type {const} */ (['notion', 'markdown', 'office']);
+
 /**
- * @param {unknown} value
- * @returns {ClipboardMode}
+ * @param {unknown} value stored `target`
+ * @param {unknown} [legacyMode] stored `clipboardMode` from v1.3 (`latex` | `rich`)
+ * @returns {ClipboardTarget}
  */
-export function normalizeClipboardMode(value) {
-  return value === 'rich' ? 'rich' : 'latex';
+export function normalizeTarget(value, legacyMode) {
+  if (TARGETS.includes(/** @type {ClipboardTarget} */ (value))) {
+    return /** @type {ClipboardTarget} */ (value);
+  }
+  if (value === undefined) {
+    if (legacyMode === 'latex') return 'markdown';
+    if (legacyMode === 'rich') return 'office';
+  }
+  return DEFAULT_SETTINGS.target;
 }
 
 /**
@@ -85,11 +95,17 @@ export function withAllowCopyHost(hosts, host, on) {
  */
 export async function loadSettings() {
   try {
-    const raw = await chrome.storage.sync.get(DEFAULT_SETTINGS);
+    const raw = await chrome.storage.sync.get([
+      'enabled',
+      'delimiterStyle',
+      'target',
+      'clipboardMode',
+      'allowCopyHosts',
+    ]);
     return {
       enabled: raw.enabled !== false,
       delimiterStyle: raw.delimiterStyle === 'parens' ? 'parens' : 'dollar',
-      clipboardMode: normalizeClipboardMode(raw.clipboardMode),
+      target: normalizeTarget(raw.target, raw.clipboardMode),
       allowCopyHosts: normalizeAllowCopyHosts(raw.allowCopyHosts),
     };
   } catch {
@@ -132,7 +148,7 @@ export function watchSettings(cb) {
     if (
       !changes.enabled &&
       !changes.delimiterStyle &&
-      !changes.clipboardMode &&
+      !changes.target &&
       !changes.allowCopyHosts
     ) {
       return;

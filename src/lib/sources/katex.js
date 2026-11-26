@@ -16,6 +16,8 @@ export function normalizeAnnotationTex(raw) {
   t = t.replace(/\\\u2009/g, '\\,');
   t = t.replace(/\\\u200a/gi, '\\:');
   t = t.replace(/\\\u205f/g, '\\;');
+  // KaTeX strict mode rejects U+00A0 and other Unicode spaces inside TeX.
+  t = t.replace(/[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]/g, ' ');
   // Also: bare thin space right after `(` before `^` (KaTeX `(\,^\circ`)
   t = t.replace(/\(\u2009(?=[\^\\])/g, '(\\,');
   // Collapse newlines / tabs / runs of ordinary ASCII space only — keep `\,`

@@ -229,13 +229,15 @@ html, body, *, *::before, *::after {
   function cleanupText(text) {
     let t = cleanupSoftLockAndZwsp(String(text ?? ""));
     t = t.replace(/\u00a0/g, " ");
-    t = t.replace(/\n+/g, " ");
+    t = t.replace(/[\t\r\n]+/g, " ");
     t = t.replace(/[ \t]{2,}/g, " ");
     return t.trim();
   }
   function plainTextToClipboardHtml(plain) {
-    const esc = String(plain ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-    return esc.replace(/\n+/g, "<br>");
+    return escapeHtml(plain).replace(/\n+/g, "<br>");
+  }
+  function escapeHtml(text) {
+    return String(text ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   }
   function cleanupSoftLockAndZwsp(text) {
     let t = String(text ?? "");
@@ -279,45 +281,6 @@ html, body, *, *::before, *::after {
       }
     }
   }
-  function removeEmptyNbspWrappers(root) {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
-    const doomed = [];
-    let node = (
-      /** @type {Element | null} */
-      walker.nextNode()
-    );
-    while (node) {
-      const text = (node.textContent || "").replace(/[\u00a0\s]/g, "");
-      if (!text && !node.querySelector("img, svg, video, iframe, canvas, math")) {
-        if (!node.matches?.("br, hr, img, svg, wbr")) {
-          doomed.push(node);
-        }
-      }
-      node = /** @type {Element | null} */
-      walker.nextNode();
-    }
-    doomed.sort((a, b) => a.contains(b) ? 1 : b.contains(a) ? -1 : 0);
-    for (const el of doomed) {
-      if (el.isConnected || root.contains(el)) {
-        el.remove();
-      }
-    }
-  }
-
-  // src/lib/delimiters.js
-  function stripEquationTags(tex) {
-    let t = String(tex ?? "");
-    t = t.replace(/\\tag\*?\{[^{}]*\}/g, "");
-    return t.replace(/\s{2,}/g, " ").trim();
-  }
-  function wrapLatex(tex, display, style = "dollar") {
-    const t = stripEquationTags(tex);
-    if (!t) return "";
-    if (style === "parens") {
-      return display ? `\\[${t}\\]` : `\\(${t}\\)`;
-    }
-    return display ? `$$${t}$$` : `$${t}$`;
-  }
 
   // src/lib/sources/katex.js
   function normalizeAnnotationTex(raw) {
@@ -325,6 +288,7 @@ html, body, *, *::before, *::after {
     t = t.replace(/\\\u2009/g, "\\,");
     t = t.replace(/\\\u200a/gi, "\\:");
     t = t.replace(/\\\u205f/g, "\\;");
+    t = t.replace(/[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]/g, " ");
     t = t.replace(/\(\u2009(?=[\^\\])/g, "(\\,");
     t = t.replace(/[\t\r\n]+/g, " ");
     t = t.replace(/ {2,}/g, " ");
@@ -546,12 +510,10 @@ html, body, *, *::before, *::after {
     const consider = (hit) => {
       if (!(hit.root instanceof Element)) return;
       for (const c of claimed) {
-        if (c === hit.root || c.contains(hit.root) || hit.root.contains(c)) {
-          if (c.contains(hit.root)) return;
-        }
+        if (c === hit.root || c.contains(hit.root)) return;
       }
       for (const c of [...claimed]) {
-        if (hit.root.contains(c) && c !== hit.root) {
+        if (hit.root.contains(c)) {
           claimed.delete(c);
           const idx = hits.findIndex((h) => h.root === c);
           if (idx >= 0) hits.splice(idx, 1);
@@ -566,19 +528,6 @@ html, body, *, *::before, *::after {
     for (const h of findDataAttrHits(scope, claimed)) consider(h);
     return hits;
   }
-  function rewriteMathInPlace(scope, style = "dollar") {
-    const hits = collectMathHits(scope);
-    for (const hit of hits) {
-      const wrapped = wrapLatex(hit.tex, hit.display, style);
-      if (!wrapped) continue;
-      const textNode = document.createTextNode(wrapped);
-      hit.root.replaceWith(textNode);
-    }
-    return hits.length;
-  }
-  function selectionHasMath(scope) {
-    return collectMathHits(scope).length > 0;
-  }
 
   // src/lib/selection.js
   function cloneSelectionFragment(selection = window.getSelection()) {
@@ -591,208 +540,216 @@ html, body, *, *::before, *::after {
     }
     return frag;
   }
-  function collapseWhitespaceInTextNodes(root) {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    const nodes = [];
-    let n = walker.nextNode();
-    while (n) {
-      nodes.push(
-        /** @type {Text} */
-        n
-      );
-      n = walker.nextNode();
-    }
-    for (const textNode of nodes) {
-      const next = (textNode.nodeValue || "").replace(/\s+/g, " ");
-      if (next !== textNode.nodeValue) {
-        textNode.nodeValue = next;
-      }
-    }
-  }
-  function serializePlain(frag) {
-    removeEmptyNbspWrappers(frag);
-    const container = document.createElement("div");
-    container.appendChild(frag.cloneNode(true));
-    return cleanupText(container.innerText || container.textContent || "");
-  }
   function serializeRichHtml(frag) {
     cleanupTextNodesInPlace(frag);
     const container = document.createElement("div");
     container.appendChild(frag.cloneNode(true));
     return container.innerHTML;
   }
-  function serializeLatexHtml(frag) {
-    collapseWhitespaceInTextNodes(frag);
-    cleanupTextNodesInPlace(frag);
-    const container = document.createElement("div");
-    container.appendChild(frag.cloneNode(true));
-    return container.innerHTML;
+
+  // src/lib/segments.js
+  var MATH_TWIN_SELECTOR = [
+    ".katex-mathml",
+    "annotation",
+    ".MJX_Assistive_MathML",
+    "mjx-assistive-mml",
+    "script",
+    "style",
+    ".MathJax_Preview"
+  ].join(", ");
+  var BLOCK_SELECTOR = "p, div, li, ul, ol, h1, h2, h3, h4, h5, h6, blockquote, pre, tr, table, section, article, br";
+  var BLOCK_BREAK = "\uE004";
+  var MATH_PLACEHOLDER = "lcs-math";
+  function visibleMathText(root) {
+    const clone = (
+      /** @type {Element} */
+      root.cloneNode(true)
+    );
+    for (const el of [...clone.querySelectorAll(MATH_TWIN_SELECTOR)]) el.remove();
+    return (clone.textContent || "").replace(/\s+/g, " ").trim();
   }
-  function buildClipboardFromSelection({
-    style = "dollar",
-    selection = typeof window !== "undefined" ? window.getSelection() : null,
-    root = null
-  } = {}) {
-    let frag = null;
-    if (root) {
-      frag = document.createDocumentFragment();
-      const clone = (
-        /** @type {ParentNode} */
-        root.cloneNode(true)
-      );
-      while (clone.firstChild) frag.appendChild(clone.firstChild);
-    } else {
-      frag = cloneSelectionFragment(selection);
+  function absoluteUrl(raw) {
+    if (!raw) return "";
+    try {
+      const url = new URL(raw, document.baseURI);
+      return url.protocol === "http:" || url.protocol === "https:" ? url.href : "";
+    } catch {
+      return "";
     }
-    if (!frag) return null;
-    if (!selectionHasMath(frag)) return null;
-    rewriteMathInPlace(frag, style);
-    const plain = serializePlain(
+  }
+  function imageSrc(img) {
+    const srcset = img.getAttribute("srcset") || img.getAttribute("data-srcset");
+    const fromSrcset = srcset?.split(",")[0]?.trim().split(/\s+/)[0] || null;
+    return absoluteUrl(img.getAttribute("src")) || absoluteUrl(img.getAttribute("data-src")) || absoluteUrl(fromSrcset);
+  }
+  function pushText(segments, text) {
+    if (!text) return;
+    const last = segments[segments.length - 1];
+    if (last?.kind === "text") {
+      last.text += text;
+      return;
+    }
+    segments.push({ kind: "text", text });
+  }
+  function walk(node, maths, segments) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      pushText(segments, node.nodeValue || "");
+      return;
+    }
+    if (!(node instanceof Element) && node.nodeType !== Node.DOCUMENT_FRAGMENT_NODE) return;
+    if (node instanceof Element) {
+      const tag = node.tagName.toLowerCase();
+      if (tag === MATH_PLACEHOLDER) {
+        const math = maths[Number(node.getAttribute("data-i"))];
+        if (math) segments.push(math);
+        return;
+      }
+      if (tag === "img") {
+        segments.push({
+          kind: "image",
+          html: node.outerHTML,
+          src: imageSrc(
+            /** @type {HTMLImageElement} */
+            node
+          )
+        });
+        return;
+      }
+      if (node.matches(MATH_TWIN_SELECTOR)) return;
+    }
+    const isBlock = node instanceof Element && node.matches(BLOCK_SELECTOR);
+    if (isBlock) pushText(segments, BLOCK_BREAK);
+    for (const child of node.childNodes) walk(child, maths, segments);
+    if (isBlock) pushText(segments, BLOCK_BREAK);
+  }
+  function extractSegments(frag) {
+    const richHtml = serializeRichHtml(
       /** @type {DocumentFragment} */
       frag.cloneNode(true)
     );
-    if (!plain) return null;
-    const html = serializeLatexHtml(
+    const work = (
       /** @type {DocumentFragment} */
       frag.cloneNode(true)
+    );
+    const maths = [];
+    for (const hit of collectMathHits(work)) {
+      if (!hit.root.parentNode) continue;
+      const visible = visibleMathText(hit.root) || hit.tex;
+      const placeholder = document.createElement(MATH_PLACEHOLDER);
+      placeholder.setAttribute("data-i", String(maths.length));
+      maths.push({ kind: "math", tex: hit.tex, visible, display: hit.display });
+      hit.root.replaceWith(placeholder);
+    }
+    const segments = [];
+    walk(work, maths, segments);
+    return { segments, richHtml };
+  }
+
+  // src/lib/delimiters.js
+  function stripEquationTags(tex) {
+    let t = String(tex ?? "");
+    t = t.replace(/\\tag\*?\{[^{}]*\}/g, "");
+    return t.replace(/\s{2,}/g, " ").trim();
+  }
+  function wrapLatex(tex, display, style = "dollar") {
+    const t = stripEquationTags(tex);
+    if (!t) return "";
+    if (style === "parens") {
+      return display ? `\\[${t}\\]` : `\\(${t}\\)`;
+    }
+    return display ? `$$${t}$$` : `$${t}$`;
+  }
+
+  // src/lib/render.js
+  var MATH_OPEN = "\uE000";
+  var MATH_CLOSE = "\uE001";
+  var IMAGE_OPEN = "\uE002";
+  var IMAGE_CLOSE = "\uE003";
+  var TOKEN_RE = /\uE000(\d+)\uE001|\uE002(\d+)\uE003/g;
+  function notionMath(math) {
+    const tex = stripEquationTags(math.tex);
+    if (!tex) return math.visible;
+    return math.display ? `
+$$${tex}$$
+` : `$$${tex}$$`;
+  }
+  function mathText(math, target, delimiterStyle) {
+    if (target === "notion") return notionMath(math);
+    if (target === "office") return math.visible;
+    return wrapLatex(math.tex, math.display, delimiterStyle) || math.visible;
+  }
+  function tokenize(segments, target) {
+    const maths = [];
+    const images = [];
+    const imageSrcs = [];
+    let joined = "";
+    for (const seg of segments) {
+      if (seg.kind === "text") {
+        joined += seg.text;
+      } else if (seg.kind === "math") {
+        joined += `${MATH_OPEN}${maths.length}${MATH_CLOSE}`;
+        maths.push(seg);
+      } else {
+        joined += `${IMAGE_OPEN}${images.length}${IMAGE_CLOSE}`;
+        images.push(seg.html);
+        imageSrcs.push(seg.src);
+      }
+    }
+    const breaks = target === "notion" ? joined : joined.replaceAll(BLOCK_BREAK, " ");
+    return { cleaned: cleanupText(breaks), maths, images, imageSrcs };
+  }
+  function tidyLines(text, keepParagraphs) {
+    const breaks = keepParagraphs ? "\n\n" : "\n";
+    return text.replaceAll(BLOCK_BREAK, breaks).replace(/ *\n */g, "\n").replace(keepParagraphs ? /\n{3,}/g : /\n{2,}/g, keepParagraphs ? "\n\n" : "\n").replace(/ {2,}/g, " ").trim();
+  }
+  function renderSelection(extracted, { target, delimiterStyle = "dollar" }) {
+    const { cleaned, maths, images, imageSrcs } = tokenize(extracted.segments, target);
+    const plain = tidyLines(
+      cleaned.replace(TOKEN_RE, (_, mathIndex, imageIndex) => {
+        if (mathIndex !== void 0) {
+          return mathText(maths[Number(mathIndex)], target, delimiterStyle);
+        }
+        const src = target === "notion" ? imageSrcs[Number(imageIndex)] : "";
+        return src ? `
+${src}
+` : "";
+      }),
+      target === "notion"
+    );
+    if (!plain) return null;
+    if (target === "notion") return { plain, html: null };
+    if (target === "office") {
+      return { plain, html: extracted.richHtml || plainTextToClipboardHtml(plain) };
+    }
+    const html = escapeHtml(cleaned).replace(
+      TOKEN_RE,
+      (_, mathIndex, imageIndex) => mathIndex !== void 0 ? escapeHtml(mathText(maths[Number(mathIndex)], target, delimiterStyle)) : images[Number(imageIndex)] || ""
     );
     return { plain, html };
   }
 
   // src/lib/copy-payload.js
-  function resolveProsePlain(selection, hasLive, cachedPlain, liveFrag = null) {
-    if (hasLive) {
-      const fromSel = cleanupText(selection?.toString() || "");
-      if (fromSel) return fromSel;
-    }
-    const fromCache = cleanupText(cachedPlain || "");
-    if (fromCache) return fromCache;
-    if (liveFrag) {
-      const fromFrag = serializePlain(
-        /** @type {DocumentFragment} */
-        liveFrag.cloneNode(true)
-      );
-      if (fromFrag) return fromFrag;
-    }
-    if (hasLive) {
-      const frag = cloneSelectionFragment(selection);
-      if (frag) {
-        const fromFrag = serializePlain(frag);
-        if (fromFrag) return fromFrag;
-      }
-    }
-    return "";
-  }
-  function latexHtmlFromFragOrPlain(frag, plain) {
-    if (frag) {
-      try {
-        return serializeLatexHtml(
-          /** @type {DocumentFragment} */
-          frag.cloneNode(true)
-        );
-      } catch {
-      }
-    }
-    return plainTextToClipboardHtml(plain);
-  }
-  function payloadFromMathFrag(frag, style) {
-    rewriteMathInPlace(frag, style);
-    const plain = serializePlain(
-      /** @type {DocumentFragment} */
-      frag.cloneNode(true)
-    );
-    if (!plain) return null;
-    let html;
-    try {
-      html = serializeLatexHtml(
-        /** @type {DocumentFragment} */
-        frag.cloneNode(true)
-      );
-    } catch {
-      html = plainTextToClipboardHtml(plain);
-    }
-    return { plain, html };
-  }
-  function buildLatexPayload({
-    style = "dollar",
-    cachedFrag = null,
-    cachedPlain = ""
-  } = {}) {
-    const selection = typeof window !== "undefined" ? window.getSelection() : null;
-    const hasLive = Boolean(
-      selection && selection.rangeCount > 0 && !selection.isCollapsed
-    );
-    if (hasLive) {
-      try {
-        const live = buildClipboardFromSelection({ style, selection });
-        if (live) return live;
-      } catch {
-      }
-      let frag = null;
-      try {
-        frag = cloneSelectionFragment(selection);
-      } catch {
-        frag = null;
-      }
-      const plain2 = resolveProsePlain(selection, true, cachedPlain, frag);
-      if (!plain2) return null;
-      return { plain: plain2, html: latexHtmlFromFragOrPlain(frag, plain2) };
-    }
-    if (cachedFrag && selectionHasMath(cachedFrag)) {
-      try {
-        const frag = (
-          /** @type {DocumentFragment} */
-          cachedFrag.cloneNode(true)
-        );
-        const fromMath = payloadFromMathFrag(frag, style);
-        if (fromMath) return fromMath;
-      } catch {
-      }
-    }
-    const plain = resolveProsePlain(null, false, cachedPlain, cachedFrag);
-    if (!plain) return null;
-    return {
-      plain,
-      html: latexHtmlFromFragOrPlain(cachedFrag, plain)
-    };
-  }
-  function buildRichPayload({ cachedFrag = null, cachedPlain = "" } = {}) {
-    const selection = typeof window !== "undefined" ? window.getSelection() : null;
-    const hasLive = Boolean(
-      selection && selection.rangeCount > 0 && !selection.isCollapsed
-    );
-    const frag = hasLive ? cloneSelectionFragment(selection) : cachedFrag ? (
-      /** @type {DocumentFragment} */
-      cachedFrag.cloneNode(true)
-    ) : null;
-    const plain = resolveProsePlain(selection, hasLive, cachedPlain, frag);
-    if (!plain && !frag) return null;
-    if (!plain) return null;
-    const html = (() => {
-      if (!frag) return plainTextToClipboardHtml(plain);
-      try {
-        return serializeRichHtml(
-          /** @type {DocumentFragment} */
-          frag.cloneNode(true)
-        );
-      } catch {
-        return plainTextToClipboardHtml(plain);
-      }
-    })();
-    return {
-      plain,
-      html: html || plainTextToClipboardHtml(plain)
-    };
-  }
-  function buildCopyPayload(settings2, cache = {}) {
-    if (settings2.clipboardMode === "rich") {
-      return buildRichPayload(cache);
-    }
-    return buildLatexPayload({
-      style: settings2.delimiterStyle,
-      cachedFrag: cache.cachedFrag ?? null,
-      cachedPlain: cache.cachedPlain ?? ""
+  function payloadFromFragment(frag, settings2) {
+    return renderSelection(extractSegments(frag), {
+      target: settings2.target,
+      delimiterStyle: settings2.delimiterStyle
     });
+  }
+  function payloadFromText(raw, settings2) {
+    const plain = cleanupText(raw);
+    if (!plain) return null;
+    return {
+      plain,
+      html: settings2.target === "notion" ? null : plainTextToClipboardHtml(plain)
+    };
+  }
+  function buildCopyPayload(settings2, selection = typeof window !== "undefined" ? window.getSelection() : null) {
+    const frag = cloneSelectionFragment(selection);
+    if (frag) {
+      const payload = payloadFromFragment(frag, settings2);
+      if (payload) return payload;
+    }
+    return payloadFromText(selection?.toString() || "", settings2);
   }
 
   // src/lib/form-copy.js
@@ -889,51 +846,37 @@ html, body, *, *::before, *::after {
 
   // src/lib/copy-session.js
   var memorySnapshot = null;
-  function makeSnapshot(plain, html, source) {
-    const cleaned = cleanupText(plain);
-    if (!cleaned) return null;
-    return {
-      source,
-      plain: cleaned,
-      html: html || plainTextToClipboardHtml(cleaned),
-      updatedAt: Date.now()
-    };
+  function makeSnapshot(payload, source) {
+    if (!payload?.plain) return null;
+    return { source, plain: payload.plain, html: payload.html, updatedAt: Date.now() };
   }
   function store(snap) {
     memorySnapshot = snap;
     return memorySnapshot;
   }
-  function readLiveFieldPayload(eventTarget = null) {
+  function readLiveFieldPayload(settings2, eventTarget = null) {
     const raw = getFormControlCopyText(
       typeof document !== "undefined" ? document : null,
       eventTarget
     );
     if (!raw) return null;
-    return makeSnapshot(raw, plainTextToClipboardHtml(cleanupText(raw)), "field");
+    return makeSnapshot(payloadFromText(raw, settings2), "field");
   }
   function readLiveDomPayload(settings2) {
     const sel = typeof window !== "undefined" ? window.getSelection?.() ?? null : null;
     if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return null;
     if (!String(sel).trim()) return null;
     try {
-      const payload = buildCopyPayload(settings2, {
-        cachedFrag: null,
-        cachedPlain: ""
-      });
-      if (!payload?.plain) return null;
-      return makeSnapshot(payload.plain, payload.html, "dom");
+      return makeSnapshot(buildCopyPayload(settings2, sel), "dom");
     } catch {
       return null;
     }
   }
   function readLiveSelection(settings2, eventTarget = null) {
-    const field = readLiveFieldPayload(eventTarget) || (eventTarget == null && isTextField(
-      typeof document !== "undefined" ? document.activeElement : null
-    ) ? readLiveFieldPayload(document.activeElement) : null);
+    const active3 = typeof document !== "undefined" ? document.activeElement : null;
+    const field = readLiveFieldPayload(settings2, eventTarget) || (eventTarget == null && isTextField(active3) ? readLiveFieldPayload(settings2, active3) : null);
     if (field) return field;
-    if (isTextField(eventTarget) || eventTarget == null && isTextField(
-      typeof document !== "undefined" ? document.activeElement : null
-    )) {
+    if (isTextField(eventTarget) || eventTarget == null && isTextField(active3)) {
       return null;
     }
     return readLiveDomPayload(settings2);
@@ -950,30 +893,36 @@ html, body, *, *::before, *::after {
   }
   function getCopyPayload(settings2, eventTarget = null) {
     const live = readLiveSelection(settings2, eventTarget);
-    if (live) {
-      store(live);
-      return live;
-    }
+    if (live) return store(live);
     return memorySnapshot;
-  }
-  function shouldPublishSnapshot(win = typeof window !== "undefined" ? window : null) {
-    if (!win) return false;
-    try {
-      return win === win.top;
-    } catch {
-      return false;
-    }
   }
 
   // src/lib/settings.js
   var DEFAULT_SETTINGS = {
     enabled: true,
     delimiterStyle: "dollar",
-    clipboardMode: "latex",
+    target: "notion",
     allowCopyHosts: []
   };
-  function normalizeClipboardMode(value) {
-    return value === "rich" ? "rich" : "latex";
+  var TARGETS = (
+    /** @type {const} */
+    ["notion", "markdown", "office"]
+  );
+  function normalizeTarget(value, legacyMode) {
+    if (TARGETS.includes(
+      /** @type {ClipboardTarget} */
+      value
+    )) {
+      return (
+        /** @type {ClipboardTarget} */
+        value
+      );
+    }
+    if (value === void 0) {
+      if (legacyMode === "latex") return "markdown";
+      if (legacyMode === "rich") return "office";
+    }
+    return DEFAULT_SETTINGS.target;
   }
   function normalizeAllowCopyHosts(value) {
     if (!Array.isArray(value)) return [];
@@ -999,11 +948,17 @@ html, body, *, *::before, *::after {
   }
   async function loadSettings() {
     try {
-      const raw = await chrome.storage.sync.get(DEFAULT_SETTINGS);
+      const raw = await chrome.storage.sync.get([
+        "enabled",
+        "delimiterStyle",
+        "target",
+        "clipboardMode",
+        "allowCopyHosts"
+      ]);
       return {
         enabled: raw.enabled !== false,
         delimiterStyle: raw.delimiterStyle === "parens" ? "parens" : "dollar",
-        clipboardMode: normalizeClipboardMode(raw.clipboardMode),
+        target: normalizeTarget(raw.target, raw.clipboardMode),
         allowCopyHosts: normalizeAllowCopyHosts(raw.allowCopyHosts)
       };
     } catch {
@@ -1014,7 +969,7 @@ html, body, *, *::before, *::after {
     if (typeof chrome === "undefined" || !chrome.storage?.onChanged) return;
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== "sync") return;
-      if (!changes.enabled && !changes.delimiterStyle && !changes.clipboardMode && !changes.allowCopyHosts) {
+      if (!changes.enabled && !changes.delimiterStyle && !changes.target && !changes.allowCopyHosts) {
         return;
       }
       loadSettings().then(cb);
@@ -1041,7 +996,6 @@ html, body, *, *::before, *::after {
   }
   function publishSnapshot(snap) {
     if (!snap?.plain) return;
-    if (!shouldPublishSnapshot()) return;
     try {
       chrome.runtime.sendMessage({
         type: "PUBLISH_COPY_SNAPSHOT",
@@ -1080,28 +1034,28 @@ html, body, *, *::before, *::after {
     settings = s;
     applyAllowCopy(s);
   });
-  function writeClipboard(e, plain, html) {
+  function writeClipboard(e, { plain, html }) {
     try {
       e.clipboardData.setData("text/plain", plain);
+      if (html) e.clipboardData.setData("text/html", html);
     } catch {
       return false;
-    }
-    try {
-      e.clipboardData.setData("text/html", html || plain);
-    } catch {
     }
     e.preventDefault();
     e.stopPropagation();
     e.stopImmediatePropagation();
     return true;
   }
+  function publishE2eCopyMarker(info) {
+    if (true) return;
+    document.documentElement?.setAttribute("data-lcs-last-copy", JSON.stringify(info));
+  }
   function onCopy(e) {
-    if (!settings.enabled) return;
-    if (!e.clipboardData) return;
+    if (!settings.enabled || !e.clipboardData) return;
     const payload = getLiveCopyPayload(settings, e.target);
-    if (!payload?.plain) return;
-    publishSnapshot(payload);
-    writeClipboard(e, payload.plain, payload.html || payload.plain);
+    const wrote = payload?.plain ? writeClipboard(e, payload) : false;
+    publishE2eCopyMarker({ target: settings.target, wrote, plain: payload?.plain ?? null });
+    if (wrote) publishSnapshot(payload);
   }
   function onFocusOut(e) {
     if (!isTextField(e.target)) return;

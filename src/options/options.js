@@ -2,6 +2,7 @@ import {
   DEFAULT_SETTINGS,
   isAllowCopyHost,
   loadSettings,
+  normalizeTarget,
   saveSettings,
   setAllowCopyHost,
 } from '../lib/settings.js';
@@ -67,23 +68,19 @@ function hostFromUrl(url) {
 
 /**
  * @param {string} plain
- * @param {string} html
+ * @param {string | null | undefined} html omitted for Notion
  */
 async function writeClipboard(plain, html) {
-  if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
-    try {
-      await navigator.clipboard.write([
-        new ClipboardItem({
-          'text/plain': new Blob([plain], { type: 'text/plain' }),
-          'text/html': new Blob([html || plain], { type: 'text/html' }),
-        }),
-      ]);
-      return;
-    } catch {
-      // Fall through to plain text.
-    }
+  if (!html) {
+    await navigator.clipboard.writeText(plain);
+    return;
   }
-  await navigator.clipboard.writeText(plain);
+  await navigator.clipboard.write([
+    new ClipboardItem({
+      'text/plain': new Blob([plain], { type: 'text/plain' }),
+      'text/html': new Blob([html], { type: 'text/html' }),
+    }),
+  ]);
 }
 
 async function copySelection() {
@@ -95,47 +92,16 @@ async function copySelection() {
       return;
     }
 
-    /** @type {{ ok: boolean, plain?: string, html?: string, error?: string, updatedAt?: number } | undefined} */
-    let fromContent;
-    /** @type {{ ok: boolean, plain?: string, html?: string, error?: string, updatedAt?: number } | undefined} */
-    let fromSession;
-
-    const contentPromise = chrome.tabs
-      .sendMessage(tab.id, { type: 'COPY_SELECTION' })
+    /** @type {{ ok: boolean, plain?: string, html?: string | null, error?: string } | undefined} */
+    const result = await chrome.runtime
+      .sendMessage({ type: 'COPY_FROM_TAB', tabId: tab.id })
       .catch(() => undefined);
-    const sessionPromise = chrome.runtime
-      .sendMessage({ type: 'GET_COPY_SNAPSHOT', tabId: tab.id })
-      .catch(() => undefined);
-
-    [fromContent, fromSession] = await Promise.all([contentPromise, sessionPromise]);
-
-    /** @type {{ ok: boolean, plain?: string, html?: string, updatedAt?: number }[]} */
-    const candidates = [fromContent, fromSession].filter(
-      (r) => r?.ok && r.plain
-    );
-    if (candidates.length === 0) {
-      showCopyStatus(
-        fromContent?.error || fromSession?.error || 'Nothing selected',
-        'err'
-      );
+    if (!result?.ok || !result.plain) {
+      showCopyStatus(result?.error || 'Nothing selected', 'err');
       return;
     }
 
-    candidates.sort((a, b) => {
-      const dt = (b.updatedAt ?? 0) - (a.updatedAt ?? 0);
-      if (dt !== 0) return dt;
-      if (a === fromContent) return -1;
-      if (b === fromContent) return 1;
-      return 0;
-    });
-    const best = candidates[0];
-
-    if (!best?.plain) {
-      showCopyStatus('Nothing selected', 'err');
-      return;
-    }
-
-    await writeClipboard(best.plain, best.html || best.plain);
+    await writeClipboard(result.plain, result.html);
     window.close();
   } catch (err) {
     showCopyStatus(err instanceof Error ? err.message : 'Copy failed', 'err');
@@ -171,7 +137,7 @@ async function hydrate() {
   currentHost = hostFromUrl(tab?.url);
   const s = await loadSettings();
   enabledEl.checked = s.enabled;
-  checkRadio('clipboardMode', s.clipboardMode);
+  checkRadio('target', s.target);
   checkRadio('delimiterStyle', s.delimiterStyle);
   syncAllowCopyUi(s);
 }
@@ -190,13 +156,11 @@ allowCopyEl.addEventListener('change', async () => {
   showSaved();
 });
 
-for (const radio of document.querySelectorAll('input[name="clipboardMode"]')) {
+for (const radio of document.querySelectorAll('input[name="target"]')) {
   radio.addEventListener('change', async (e) => {
     const t = /** @type {HTMLInputElement} */ (e.target);
     if (!t.checked) return;
-    await saveSettings({
-      clipboardMode: t.value === 'rich' ? 'rich' : 'latex',
-    });
+    await saveSettings({ target: normalizeTarget(t.value) });
     showSaved();
   });
 }
@@ -220,7 +184,7 @@ copyBtn.addEventListener('click', () => {
 
 hydrate().catch(() => {
   enabledEl.checked = DEFAULT_SETTINGS.enabled;
-  checkRadio('clipboardMode', DEFAULT_SETTINGS.clipboardMode);
+  checkRadio('target', DEFAULT_SETTINGS.target);
   checkRadio('delimiterStyle', DEFAULT_SETTINGS.delimiterStyle);
   syncAllowCopyUi({ ...DEFAULT_SETTINGS, allowCopyHosts: [] });
 });

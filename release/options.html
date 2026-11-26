@@ -36,23 +36,29 @@
       </label>
 
       <fieldset>
-        <legend>Clipboard target</legend>
+        <legend>Paste into</legend>
         <label class="row">
-          <input type="radio" name="clipboardMode" value="latex" />
+          <input type="radio" name="target" value="notion" />
+          <span
+            ><strong>Notion</strong> — formulas become Notion equations</span
+          >
+        </label>
+        <label class="row">
+          <input type="radio" name="target" value="markdown" />
           <span
             ><strong>Markdown / LaTeX</strong> — <code>$...$</code> for Obsidian, Overleaf</span
           >
         </label>
         <label class="row">
-          <input type="radio" name="clipboardMode" value="rich" />
+          <input type="radio" name="target" value="office" />
           <span
-            ><strong>Rich / Office</strong> — original formatting, no LaTeX rewrite</span
+            ><strong>Word / Office</strong> — original formatting, no LaTeX rewrite</span
           >
         </label>
       </fieldset>
 
       <fieldset>
-        <legend>Delimiter style</legend>
+        <legend>Markdown delimiters</legend>
         <label class="row">
           <input type="radio" name="delimiterStyle" value="dollar" />
           <span><code>$...$</code> / <code>$$...$$</code></span>

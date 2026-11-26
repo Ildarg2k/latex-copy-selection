@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Clipboard dump</title>
+<style>
+  body { font: 15px system-ui; max-width: 900px; margin: 32px auto; }
+  #zone { border: 2px dashed #888; padding: 24px; text-align: center; }
+  pre { white-space: pre-wrap; word-break: break-all; background: #f4f4f4; padding: 8px; }
+  button { margin: 12px 0; padding: 8px 12px; font: inherit; }
+</style>
+</head>
+<body>
+<h1>Что лежит в буфере</h1>
+<p>Кликните в рамку и нажмите Ctrl+V. Потом «Скопировать отчёт».</p>
+<div id="zone" tabindex="0">Вставьте сюда (Ctrl+V)</div>
+<button id="copy" type="button">Скопировать отчёт</button>
+<div id="out"></div>
+<script>
+let report = ''
+const out = document.getElementById('out')
+document.addEventListener('paste', e => {
+  e.preventDefault()
+  report = ''
+  out.textContent = ''
+  for (const type of e.clipboardData.types) {
+    const data = e.clipboardData.getData(type)
+    report += `===== ${type} (${data.length})\n${data}\n\n`
+    const h = document.createElement('h3')
+    h.textContent = `${type} (${data.length})`
+    const pre = document.createElement('pre')
+    pre.textContent = data
+    out.append(h, pre)
+  }
+})
+document.getElementById('copy').addEventListener('click', async () => {
+  await navigator.clipboard.writeText(report)
+  document.getElementById('copy').textContent = 'Скопировано'
+})
+</script>
+</body>
+</html>

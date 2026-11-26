@@ -8,24 +8,30 @@ export function cleanupText(text) {
 
   // NBSP → space; all newlines (incl. false paragraph breaks from KaTeX chrome) → space
   t = t.replace(/\u00a0/g, ' ');
-  t = t.replace(/\n+/g, ' ');
+  t = t.replace(/[\t\r\n]+/g, ' ');
   t = t.replace(/[ \t]{2,}/g, ' ');
 
   return t.trim();
 }
 
 /**
- * Escape plain text for text/html clipboard so rich editors get LaTeX prose, not KaTeX DOM.
+ * Escape plain text for a text/html clipboard entry.
  * @param {string} plain
  * @returns {string}
  */
 export function plainTextToClipboardHtml(plain) {
-  const esc = String(plain ?? '')
+  return escapeHtml(plain).replace(/\n+/g, '<br>');
+}
+
+/**
+ * @param {string} text
+ * @returns {string}
+ */
+export function escapeHtml(text) {
+  return String(text ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
-  // Newlines are normally collapsed in cleanupText; keep a safe fallback
-  return esc.replace(/\n+/g, '<br>');
 }
 
 /**
@@ -70,7 +76,6 @@ export function cleanupTextNodesInPlace(root) {
     n = walker.nextNode();
   }
   for (const textNode of nodes) {
-    // Skip text inside math chrome so we never alter annotations / mjx internals
     const parent = textNode.parentElement;
     if (
       parent?.closest?.(
@@ -82,32 +87,6 @@ export function cleanupTextNodesInPlace(root) {
     const next = cleanupSoftLockAndZwsp(textNode.nodeValue || '');
     if (next !== textNode.nodeValue) {
       textNode.nodeValue = next;
-    }
-  }
-}
-
-/**
- * Remove empty elements that only contain NBSP/whitespace (in-place on a fragment/root).
- * @param {ParentNode} root
- */
-export function removeEmptyNbspWrappers(root) {
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
-  /** @type {Element[]} */
-  const doomed = [];
-  let node = /** @type {Element | null} */ (walker.nextNode());
-  while (node) {
-    const text = (node.textContent || '').replace(/[\u00a0\s]/g, '');
-    if (!text && !node.querySelector('img, svg, video, iframe, canvas, math')) {
-      if (!node.matches?.('br, hr, img, svg, wbr')) {
-        doomed.push(node);
-      }
-    }
-    node = /** @type {Element | null} */ (walker.nextNode());
-  }
-  doomed.sort((a, b) => (a.contains(b) ? 1 : b.contains(a) ? -1 : 0));
-  for (const el of doomed) {
-    if (el.isConnected || root.contains(el)) {
-      el.remove();
     }
   }
 }

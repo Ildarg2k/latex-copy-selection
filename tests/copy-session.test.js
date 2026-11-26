@@ -8,7 +8,6 @@ import {
   getLiveCopyPayload,
   getMemorySnapshot,
   readLiveDomPayload,
-  shouldPublishSnapshot,
 } from '../src/lib/copy-session.js';
 import { DEFAULT_SETTINGS } from '../src/lib/settings.js';
 
@@ -39,7 +38,7 @@ describe('copy session writers / readers (selection-first)', () => {
     input.value = '420';
     document.body.appendChild(input);
     selectAll(input);
-    commitField(input);
+    commitField(settings, input);
     expect(getMemorySnapshot()?.plain).toBe('420');
     expect(getMemorySnapshot()?.source).toBe('field');
 
@@ -67,7 +66,7 @@ describe('copy session writers / readers (selection-first)', () => {
     input.value = '420';
     document.body.appendChild(input);
     selectAll(input);
-    commitField(input);
+    commitField(settings, input);
 
     input.blur();
     const range = document.createRange();
@@ -86,7 +85,7 @@ describe('copy session writers / readers (selection-first)', () => {
     input.value = '420';
     document.body.appendChild(input);
     selectAll(input);
-    commitField(input);
+    commitField(settings, input);
     expect(getMemorySnapshot()?.plain).toBe('420');
 
     input.setSelectionRange(0, 0);
@@ -127,7 +126,7 @@ describe('copy session writers / readers (selection-first)', () => {
     input.value = '40';
     document.body.appendChild(input);
     selectAll(input);
-    commitField(input);
+    commitField(settings, input);
 
     input.setSelectionRange(0, 0);
     window.getSelection()?.removeAllRanges();
@@ -164,10 +163,10 @@ describe('copy session writers / readers (selection-first)', () => {
     document.body.appendChild(input);
     input.focus();
     input.setSelectionRange(0, 0);
-    expect(commitField(input)).toBeNull();
+    expect(commitField(settings, input)).toBeNull();
 
     selectAll(input);
-    const snap = commitField(input);
+    const snap = commitField(settings, input);
     expect(snap?.plain).toBe('7');
     expect(getCopyPayload(settings)?.plain).toBe('7');
   });
@@ -193,11 +192,15 @@ describe('copy session writers / readers (selection-first)', () => {
     expect(commitSelection(settings)?.plain).toContain('hello');
   });
 
-  it('shouldPublishSnapshot is true only for top frame', () => {
-    expect(shouldPublishSnapshot(window)).toBe(true);
-    const fakeNested = { top: window };
-    expect(shouldPublishSnapshot(/** @type {Window} */ (fakeNested))).toBe(
-      false
-    );
+  it('notion target: DOM snapshot carries plain only', () => {
+    const prose = document.createElement('p');
+    prose.textContent = 'hello world';
+    document.body.appendChild(prose);
+    const range = document.createRange();
+    range.selectNodeContents(prose);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+    const snap = commitDom({ ...settings, target: 'notion' });
+    expect(snap).toMatchObject({ plain: 'hello world', html: null });
   });
 });

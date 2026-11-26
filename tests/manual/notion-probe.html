@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Notion paste probe</title>
+<style>
+  body { font: 15px system-ui; max-width: 720px; margin: 32px auto; }
+  button { display: block; margin: 8px 0; padding: 8px 12px; font: inherit; }
+  #log { color: #070; }
+</style>
+</head>
+<body>
+<h1>HTML в формате Notion</h1>
+<p>Нажмите кнопку, вставьте в Notion. Нужно: формулы внутри строки, жирный, список, картинка.</p>
+<button data-v="H">H: notion-text-equation-token + KaTeX с TeX-аннотацией</button>
+<button data-v="I">I: notion-text-equation-token, только MathML с аннотацией</button>
+<button data-v="J">J: notion-text-equation-token с data-атрибутом и TeX текстом</button>
+<p id="log"></p>
+<script>
+const IMG = 'https://ucarecdn.stepik.net/ed94829f-9ed1-45f0-aa12-75bd344eddd4/'
+const ann = t => `<math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi></mrow><annotation encoding="application/x-tex">${t}</annotation></semantics></math>`
+const token = inner => `<span data-token-index="0" contenteditable="false" class="notion-text-equation-token"><span></span><span>${inner}</span></span>`
+const wrap = {
+  H: t => token(`<span class="katex"><span class="katex-mathml">${ann(t)}</span><span class="katex-html" aria-hidden="true"><span class="base"><span class="mord">${t}</span></span></span></span>`),
+  I: t => token(`<span class="katex"><span class="katex-mathml">${ann(t)}</span></span>`),
+  J: t => `<span class="notion-text-equation-token" data-equation="${t}" data-token-index="0">${t}</span>`,
+}
+const html = m => `<h2>Нотации ${m('\\Omega')}-большое</h2>
+<p>Помимо нотации ${m('O')}-большое, есть ${m('\\boldsymbol{\\Omega}')}<strong>-большое</strong> и <em>курсив</em>.</p>
+<p><img src="${IMG}" alt=""></p>
+<ul><li>значение функции ${m('g(n)')} не меньше</li><li>пункт два</li></ul>`
+const plain = 'Нотации Ω-большое\nПомимо нотации O-большое'
+let variant = null
+document.addEventListener('copy', e => {
+  if (!variant) return
+  e.clipboardData.setData('text/plain', plain)
+  e.clipboardData.setData('text/html', html(wrap[variant]))
+  e.preventDefault()
+})
+document.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+  variant = b.dataset.v
+  document.execCommand('copy')
+  variant = null
+  document.getElementById('log').textContent = `Вариант ${b.dataset.v} в буфере`
+}))
+</script>
+</body>
+</html>

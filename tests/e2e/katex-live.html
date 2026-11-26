@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css"
+    />
+    <script
+      defer
+      src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"
+    ></script>
+  </head>
+  <body>
+    <p id="prose">
+      Помимо нотации <span id="m-o"></span>-большое и
+      <span id="m-omega"></span>-большое. Функция <span id="m-fn"></span> есть
+      нижняя граница.
+    </p>
+    <iframe src="/frame.html" title="frame" width="300" height="60"></iframe>
+    <script>
+      window.addEventListener('load', () => {
+        const opts = { throwOnError: false };
+        katex.render('O', document.getElementById('m-o'), opts);
+        katex.render('\\Omega', document.getElementById('m-omega'), opts);
+        katex.render('f(n)', document.getElementById('m-fn'), opts);
+        document.body.dataset.katexReady = '1';
+      });
+    </script>
+  </body>
+</html>

@@ -16,6 +16,7 @@ await esbuild.build({
   outfile: 'dist/content.js',
   format: 'iife',
   target: ['chrome111'],
+  define: { __LCS_E2E__: 'false' },
   logLevel: 'info',
 });
 

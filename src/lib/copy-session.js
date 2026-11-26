@@ -1,5 +1,4 @@
-import { cleanupText, plainTextToClipboardHtml } from './cleanup.js';
-import { buildCopyPayload } from './copy-payload.js';
+import { buildCopyPayload, payloadFromText } from './copy-payload.js';
 import {
   getFormControlCopyText,
   isTextField,
@@ -12,7 +11,7 @@ import {
  * @typedef {{
  *   source: 'field' | 'dom',
  *   plain: string,
- *   html: string,
+ *   html: string | null,
  *   updatedAt: number,
  * }} CopySnapshot
  */
@@ -21,20 +20,13 @@ import {
 let memorySnapshot = null;
 
 /**
- * @param {string} plain
- * @param {string} [html]
+ * @param {import('./render.js').ClipboardPayload | null} payload
  * @param {'field' | 'dom'} source
  * @returns {CopySnapshot | null}
  */
-function makeSnapshot(plain, html, source) {
-  const cleaned = cleanupText(plain);
-  if (!cleaned) return null;
-  return {
-    source,
-    plain: cleaned,
-    html: html || plainTextToClipboardHtml(cleaned),
-    updatedAt: Date.now(),
-  };
+function makeSnapshot(payload, source) {
+  if (!payload?.plain) return null;
+  return { source, plain: payload.plain, html: payload.html, updatedAt: Date.now() };
 }
 
 /**
@@ -48,16 +40,17 @@ function store(snap) {
 
 /**
  * Live field selection only (non-empty range).
+ * @param {ExtensionSettings} settings
  * @param {EventTarget | null} [eventTarget]
  * @returns {CopySnapshot | null}
  */
-export function readLiveFieldPayload(eventTarget = null) {
+export function readLiveFieldPayload(settings, eventTarget = null) {
   const raw = getFormControlCopyText(
     typeof document !== 'undefined' ? document : null,
     eventTarget
   );
   if (!raw) return null;
-  return makeSnapshot(raw, plainTextToClipboardHtml(cleanupText(raw)), 'field');
+  return makeSnapshot(payloadFromText(raw, settings), 'field');
 }
 
 /**
@@ -72,42 +65,29 @@ export function readLiveDomPayload(settings) {
   if (!String(sel).trim()) return null;
 
   try {
-    const payload = buildCopyPayload(settings, {
-      cachedFrag: null,
-      cachedPlain: '',
-    });
-    if (!payload?.plain) return null;
-    return makeSnapshot(payload.plain, payload.html, 'dom');
+    return makeSnapshot(buildCopyPayload(settings, sel), 'dom');
   } catch {
     return null;
   }
 }
 
 /**
- * Live selection: field range first, else DOM (+ LaTeX rewrite).
+ * Live selection: field range first, else DOM.
  * @param {ExtensionSettings} settings
  * @param {EventTarget | null} [eventTarget]
  * @returns {CopySnapshot | null}
  */
 export function readLiveSelection(settings, eventTarget = null) {
+  const active = typeof document !== 'undefined' ? document.activeElement : null;
   const field =
-    readLiveFieldPayload(eventTarget) ||
-    (eventTarget == null &&
-    isTextField(
-      typeof document !== 'undefined' ? document.activeElement : null
-    )
-      ? readLiveFieldPayload(document.activeElement)
+    readLiveFieldPayload(settings, eventTarget) ||
+    (eventTarget == null && isTextField(active)
+      ? readLiveFieldPayload(settings, active)
       : null);
   if (field) return field;
 
   // Focused field with caret: do not steal lingering DOM selection.
-  if (
-    isTextField(eventTarget) ||
-    (eventTarget == null &&
-      isTextField(
-        typeof document !== 'undefined' ? document.activeElement : null
-      ))
-  ) {
+  if (isTextField(eventTarget) || (eventTarget == null && isTextField(active))) {
     return null;
   }
 
@@ -129,17 +109,13 @@ export function commitSelection(settings, eventTarget = null) {
 
 /**
  * Writer: commit selected text inside a field (no full-value fallback).
+ * @param {ExtensionSettings} settings
  * @param {EventTarget | null} target
  * @returns {CopySnapshot | null}
  */
-export function commitField(target) {
+export function commitField(settings, target) {
   if (!isTextField(target)) return null;
-  const raw = textFromField(target);
-  const snap = makeSnapshot(
-    raw,
-    plainTextToClipboardHtml(cleanupText(raw)),
-    'field'
-  );
+  const snap = makeSnapshot(payloadFromText(textFromField(target), settings), 'field');
   if (!snap) return null;
   return store(snap);
 }
@@ -175,10 +151,7 @@ export function getLiveCopyPayload(settings, eventTarget = null) {
  */
 export function getCopyPayload(settings, eventTarget = null) {
   const live = readLiveSelection(settings, eventTarget);
-  if (live) {
-    store(live);
-    return live;
-  }
+  if (live) return store(live);
   return memorySnapshot;
 }
 
@@ -187,22 +160,6 @@ export function getCopyPayload(settings, eventTarget = null) {
  */
 export function getMemorySnapshot() {
   return memorySnapshot;
-}
-
-/**
- * Top frame only — avoid iframe session races for one tab key.
- * @param {Window | null} [win]
- * @returns {boolean}
- */
-export function shouldPublishSnapshot(win = typeof window !== 'undefined' ? window : null) {
-  if (!win) return false;
-  try {
-    return win === win.top;
-  } catch {
-    // Cross-origin frame access to .top can throw; still publish from that frame
-    // only if we cannot tell — prefer not publishing from nested unknowns.
-    return false;
-  }
 }
 
 /** @internal test helper */

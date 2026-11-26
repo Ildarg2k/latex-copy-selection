@@ -3,7 +3,6 @@ import {
   commitSelection,
   getCopyPayload,
   getLiveCopyPayload,
-  shouldPublishSnapshot,
 } from '../lib/copy-session.js';
 import {
   fieldFromEventTarget,
@@ -52,11 +51,11 @@ function applyAllowCopy(s) {
 }
 
 /**
+ * Any frame with a selection publishes; the SW remembers which frame it was.
  * @param {import('../lib/copy-session.js').CopySnapshot | null} snap
  */
 function publishSnapshot(snap) {
   if (!snap?.plain) return;
-  if (!shouldPublishSnapshot()) return;
   try {
     chrome.runtime.sendMessage({
       type: 'PUBLISH_COPY_SNAPSHOT',
@@ -107,21 +106,18 @@ watchSettings((s) => {
 });
 
 /**
+ * Only the formats we set reach the clipboard: no `text/html` means Notion
+ * reads the plain `$$...$$` and builds equations.
  * @param {ClipboardEvent} e
- * @param {string} plain
- * @param {string} [html]
+ * @param {{ plain: string, html: string | null }} payload
  * @returns {boolean}
  */
-function writeClipboard(e, plain, html) {
+function writeClipboard(e, { plain, html }) {
   try {
     e.clipboardData.setData('text/plain', plain);
+    if (html) e.clipboardData.setData('text/html', html);
   } catch {
     return false;
-  }
-  try {
-    e.clipboardData.setData('text/html', html || plain);
-  } catch {
-    /* plain already set */
   }
   e.preventDefault();
   e.stopPropagation();
@@ -130,17 +126,24 @@ function writeClipboard(e, plain, html) {
 }
 
 /**
+ * e2e builds only: what the copy handler decided, readable from the page world.
+ * @param {Record<string, unknown>} info
+ */
+function publishE2eCopyMarker(info) {
+  if (typeof __LCS_E2E__ === 'undefined' || !__LCS_E2E__) return;
+  document.documentElement?.setAttribute('data-lcs-last-copy', JSON.stringify(info));
+}
+
+/**
  * Ctrl+C: live selection only (no memory invent).
  * @param {ClipboardEvent} e
  */
 function onCopy(e) {
-  if (!settings.enabled) return;
-  if (!e.clipboardData) return;
-
+  if (!settings.enabled || !e.clipboardData) return;
   const payload = getLiveCopyPayload(settings, e.target);
-  if (!payload?.plain) return;
-  publishSnapshot(payload);
-  writeClipboard(e, payload.plain, payload.html || payload.plain);
+  const wrote = payload?.plain ? writeClipboard(e, payload) : false;
+  publishE2eCopyMarker({ target: settings.target, wrote, plain: payload?.plain ?? null });
+  if (wrote) publishSnapshot(payload);
 }
 
 /** Freeze field selection before focus leaves (popup). */

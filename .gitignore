@@ -1,4 +1,7 @@
 node_modules/
+tests/e2e/.ext/
+tests/e2e/.profile-ext/
+tests/e2e/.profile-plain/
 dist/
 *.log
 .DS_Store

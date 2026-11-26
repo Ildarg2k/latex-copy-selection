@@ -31,16 +31,16 @@ flowchart LR
 | Piece | Path | Role |
 | --- | --- | --- |
 | Content script | `src/content/content.js` → `release/content.js` | `document_start`; allow-copy unlock; form unlock; `copy` on window **capture**; clipboard payloads |
-| Lib | `src/lib/**` | Math extract/rewrite, cleanup, serialize, copy session, allow-copy, form-unlock |
-| Options | `src/options/*` → `release/options.*` | Copy button, per-site allow copy, Allow Ctrl+C, clipboard mode, delimiters |
-| Service worker | `src/background/sw.js` → `release/sw.js` | Defaults on install; badge `ON` when allow-copy active for tab; session copy snapshot |
+| Lib | `src/lib/**` | Segments, render per target, cleanup, copy session, allow-copy, form-unlock |
+| Options | `src/options/*` → `release/options.*` | Copy button, per-site allow copy, Allow Ctrl+C, paste target, Markdown delimiters |
+| Service worker | `src/background/sw.js` → `release/sw.js` | Settings migration on install; badge `ON` for allow-copy; per-tab snapshot + selection frame; popup copy routing |
 | Package | `scripts/build.js` | esbuild bundles + packs flat `release/`; version from `package.json` |
 
 ## Clipboard behavior
 
-Settings: `enabled` (Allow Ctrl+C), `clipboardMode` (`latex` \| `rich`), `delimiterStyle` (`dollar` \| `parens`), `allowCopyHosts` (hostname list).
+Settings: `enabled` (Allow Ctrl+C), `target` (`notion` \| `markdown` \| `office`, default `notion`), `delimiterStyle` (`dollar` \| `parens`, Markdown only), `allowCopyHosts` (hostname list). v1.3 `clipboardMode` migrates once: `latex` → `markdown`, `rich` → `office`.
 
-**Copy Session** ([`src/lib/copy-session.js`](../src/lib/copy-session.js)): one snapshot `{ source, plain, html, updatedAt }`.
+**Copy Session** ([`src/lib/copy-session.js`](../src/lib/copy-session.js)): one snapshot `{ source, plain, html | null, updatedAt }`.
 
 **Selection-first:** copy **what is selected**, not how it was selected (drag, double-click, keyboard, etc.). Empty selection does not invent a field `.value`.
 
@@ -48,7 +48,8 @@ Settings: `enabled` (Allow Ctrl+C), `clipboardMode` (`latex` \| `rich`), `delimi
 - **Readers:**
   - **Ctrl+C** (`getLiveCopyPayload`): live selection only — empty → no intercept.
   - **Popup** `COPY_SELECTION` (`getCopyPayload`): live if any, else durable memory (popup steals focus).
-- Content publishes snapshots to `chrome.storage.session` **from the top frame only**; the popup merges tab message + session snapshot.
+- **Frames:** every frame with a non-empty selection publishes its snapshot; the SW stores it with `sender.frameId` (newest `updatedAt` wins).
+- **Popup routing:** popup → SW `COPY_FROM_TAB` → `chrome.tabs.sendMessage(tabId, COPY_SELECTION, { frameId })` to the frame that holds the selection; stored snapshot if that frame does not answer. Never broadcast to all frames (an empty iframe would answer first).
 
 **Form fields** ([`src/lib/form-unlock.js`](../src/lib/form-unlock.js)): always converts disabled text-like `input` / `textarea` to `readonly` (`data-lcs-was-disabled`) so native selection works even when Allow copy is off. Hit-test under the pointer only **focuses** the field so gestures can start — it does not commit `.value`.
 
@@ -64,30 +65,32 @@ Settings: `enabled` (Allow Ctrl+C), `clipboardMode` (`latex` \| `rich`), `delimi
 | --- | --- |
 | `enabled === false` | No Ctrl+C intercept (browser default; allow-copy may still unlock clipboard events); popup Copy still rewrites |
 | Empty / collapsed selection (and no form-control selection) | No intercept |
-| `clipboardMode === 'latex'` | Dual clipboard from selection (math → LaTeX delimiters; prose-only → cleaned plain; images kept in HTML) |
-| `clipboardMode === 'rich'` | Plain + original selection HTML **without** LaTeX rewrite (no site injection) |
+### Targets
 
-### Dual formats (`latex` mode)
+| Target | `text/plain` | `text/html` |
+| --- | --- | --- |
+| `notion` | Prose + `$$tex$$` per formula; each image as its absolute URL on its own line | **not set** — verified manually: Notion makes inline equations only from markup-free plain text. Markdown markup splits every equation into its own block; HTML (incl. `notion-text-equation-token`) keeps formulas as text |
+| `markdown` | Prose + `$…$` / `$$…$$` or `\(…\)` / `\[…\]` | Escaped prose with the same delimiters; `<img>` kept |
+| `office` | Visible formula text (`O`, `Ω`, `f(n)`) | Original selection HTML with MathML for Word / LibreOffice |
 
-| Format | Content |
-| --- | --- |
-| `text/plain` | Prose + `$…$` / `$$…$$` (or paren delimiters); soft-lock cleanup; newlines from math chrome collapsed; `\tag` stripped |
-| `text/html` | Math rewritten to `$…$` text; structural tags / `<img>` kept; soft-lock cleaned in non-math text |
+All targets: soft-lock cleanup, newlines from math chrome collapsed, `\tag` stripped.
 
-Why both MIME types carry LaTeX-oriented text: many rich editors prefer HTML over plain; shipping raw KaTeX chrome as HTML breaks layout. For LibreOffice native equations use **Rich / Office**.
+## Pipeline
 
-## Extraction pipeline
+```text
+selection → extractSegments (segments.js) → renderSelection(target) (render.js) → writeClipboard
+```
 
-1. Clone selection → `DocumentFragment`.
+1. Clone selection → `DocumentFragment`; `richHtml` kept for `office`.
 2. `collectMathHits` (non-overlapping roots):
    - KaTeX (`.katex` / `.math-tex` + `application/x-tex` annotation)
    - MathJax v2/v3 (`script[type^=math/tex]`, `mjx-container`, …)
    - Standalone MathML / Wikipedia `.mwe-math-element` (skip trees inside `[data-xpm-copy-root]`)
    - Generic `[data-math|data-latex|data-tex|data-xpm-latex|data-formula|data-equation]`, `.ltx_Math`
    - Gemini / Google XPM: TeX from `data-xpm-latex`, replace root `[data-xpm-copy-root]`
-3. For plain path: replace roots with delimiter-wrapped TeX; serialize + cleanup.
    - KaTeX `annotation` TeX passes through `normalizeAnnotationTex`: restore `\,` / `\:` / `\;` when KaTeX stored Unicode thin/medium/thick spaces after `\`, then collapse only ASCII newlines/tabs/runs of ordinary spaces.
-4. For HTML path: rewrite math in place; keep media; cleanup soft-lock only in non-math text nodes.
+3. Each hit becomes one `math` segment `{ tex, visible, display }`; `visible` is the rendered text without `.katex-mathml` / assistive MathML / `annotation`. Prose becomes `text`, `<img>` becomes `image`. The MathML twin never enters prose, so nothing is deduplicated afterwards.
+4. `renderSelection` maps segments to `{ plain, html | null }` for the target.
 
 New popular sources: prefer TeX-in-DOM (`data-*` / annotation / script) with a fixture + hit finder. Avoid site-specific `clipboard.write` hooks unless selection extract is impossible.
 
@@ -95,6 +98,7 @@ New popular sources: prefer TeX-in-DOM (`data-*` / annotation / script) with a f
 
 ```bash
 npm test          # Vitest + happy-dom fixtures under tests/fixtures/
+npm run test:e2e  # real Chrome (Playwright): browser copy vs each target, popup on a page with an iframe
 npm run build     # dist/ + release/ (version ← package.json)
 ```
 
