@@ -1,3 +1,5 @@
+import { stripInvisibleChars } from './invisible.js';
+
 /**
  * Strip Stepik soft-lock prompts and tidy invisible/empty noise from copied text.
  * @param {string} text
@@ -40,9 +42,7 @@ export function escapeHtml(text) {
  * @returns {string}
  */
 export function cleanupSoftLockAndZwsp(text) {
-  let t = String(text ?? '');
-
-  t = t.replace(/[\u200b\u200c\u200d\ufeff]/g, '');
+  let t = stripInvisibleChars(text);
 
   t = t.replace(
     /откройте[\s\u00a0]*https?:\/\/(?:www\.)?stepik\.org\/lesson\S*/gi,

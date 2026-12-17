@@ -70,8 +70,8 @@ Settings: `enabled` (Allow Ctrl+C), `target` (`notion` \| `markdown` \| `office`
 | Target | `text/plain` | `text/html` |
 | --- | --- | --- |
 | `notion` | Prose + `$$tex$$` per formula; each image as its absolute URL on its own line | **not set** — verified manually: Notion makes inline equations only from markup-free plain text. Markdown markup splits every equation into its own block; HTML (incl. `notion-text-equation-token`) keeps formulas as text |
-| `markdown` | Prose + `$…$` / `$$…$$` or `\(…\)` / `\[…\]` | Escaped prose with the same delimiters; `<img>` kept |
-| `office` | Visible formula text (`O`, `Ω`, `f(n)`) | Original selection HTML with MathML for Word / LibreOffice |
+| `markdown` | Prose + `$…$` / `$$…$$` or `\(…\)` / `\[…\]`; HTML tables as pipe tables | Escaped prose with the same delimiters; `<img>` and `<table>` kept |
+| `office` | Visible formula text (`O`, `Ω`, `f(n)`); tables as pipe tables | Original selection HTML with MathML for Word / LibreOffice |
 
 All targets: soft-lock cleanup, newlines from math chrome collapsed, `\tag` stripped.
 
@@ -88,9 +88,9 @@ selection → extractSegments (segments.js) → renderSelection(target) (render.
    - Standalone MathML / Wikipedia `.mwe-math-element` (skip trees inside `[data-xpm-copy-root]`)
    - Generic `[data-math|data-latex|data-tex|data-xpm-latex|data-formula|data-equation]`, `.ltx_Math`
    - Gemini / Google XPM: TeX from `data-xpm-latex`, replace root `[data-xpm-copy-root]`
-   - KaTeX `annotation` TeX passes through `normalizeAnnotationTex`: restore `\,` / `\:` / `\;` when KaTeX stored Unicode thin/medium/thick spaces after `\`, then collapse only ASCII newlines/tabs/runs of ordinary spaces.
-3. Each hit becomes one `math` segment `{ tex, visible, display }`; `visible` is the rendered text without `.katex-mathml` / assistive MathML / `annotation`. Prose becomes `text`, `<img>` becomes `image`. The MathML twin never enters prose, so nothing is deduplicated afterwards.
-4. `renderSelection` maps segments to `{ plain, html | null }` for the target.
+   - KaTeX `annotation` TeX passes through `normalizeAnnotationTex`: strip zero-width anti-copy chars (U+200B–200D, U+2060, BOM), restore `\,` / `\:` / `\;` when KaTeX stored Unicode thin/medium/thick spaces after `\`, then collapse only ASCII newlines/tabs/runs of ordinary spaces.
+3. Each hit becomes one `math` segment `{ tex, visible, display }`; `visible` is the rendered text without `.katex-mathml` / assistive MathML / `annotation`. Prose becomes `text`, `<img>` becomes `image`, `<table>` becomes `table` (rows of cells with nested segments). The MathML twin never enters prose, so nothing is deduplicated afterwards.
+4. `renderSelection` maps segments to `{ plain, html | null }` for the target. Markdown/office: tables → pipe table in plain + real `<table>` in HTML (office still prefers original `richHtml`). Notion: tables stay flattened (space-joined cells), unchanged.
 
 New popular sources: prefer TeX-in-DOM (`data-*` / annotation / script) with a fixture + hit finder. Avoid site-specific `clipboard.write` hooks unless selection extract is impossible.
 

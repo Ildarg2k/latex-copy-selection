@@ -5,7 +5,9 @@ import { serializeRichHtml } from './selection.js';
  * @typedef {{ kind: 'text', text: string }} TextSegment
  * @typedef {{ kind: 'math', tex: string, visible: string, display: boolean }} MathSegment
  * @typedef {{ kind: 'image', html: string, src: string }} ImageSegment
- * @typedef {TextSegment | MathSegment | ImageSegment} Segment
+ * @typedef {{ kind: 'cell', isHeader: boolean, segments: Segment[] }} TableCell
+ * @typedef {{ kind: 'table', rows: TableCell[][] }} TableSegment
+ * @typedef {TextSegment | MathSegment | ImageSegment | TableSegment} Segment
  * @typedef {{ segments: Segment[], richHtml: string }} ExtractedSelection
  */
 
@@ -20,13 +22,61 @@ const MATH_TWIN_SELECTOR = [
   '.MathJax_Preview',
 ].join(', ');
 
+/** Block breaks for prose; `table` is handled as its own segment (see walk). */
 const BLOCK_SELECTOR =
-  'p, div, li, ul, ol, h1, h2, h3, h4, h5, h6, blockquote, pre, tr, table, section, article, br';
+  'p, div, li, ul, ol, h1, h2, h3, h4, h5, h6, blockquote, pre, section, article, br';
 
 /** Survives cleanupText; Notion render turns it into a paragraph break. */
 export const BLOCK_BREAK = '\uE004';
 
 const MATH_PLACEHOLDER = 'lcs-math';
+
+/**
+ * Direct row elements under a table (thead/tbody/tfoot or bare tr).
+ * @param {Element} table
+ * @returns {Element[]}
+ */
+function tableRows(table) {
+  /** @type {Element[]} */
+  const rows = [];
+  for (const child of table.children) {
+    const tag = child.tagName.toLowerCase();
+    if (tag === 'tr') {
+      rows.push(child);
+      continue;
+    }
+    if (tag === 'thead' || tag === 'tbody' || tag === 'tfoot') {
+      for (const row of child.children) {
+        if (row.tagName.toLowerCase() === 'tr') rows.push(row);
+      }
+    }
+  }
+  return rows;
+}
+
+/**
+ * @param {Element} table
+ * @param {MathSegment[]} maths
+ * @returns {TableSegment}
+ */
+function extractTable(table, maths) {
+  /** @type {TableCell[][]} */
+  const rows = [];
+  for (const tr of tableRows(table)) {
+    /** @type {TableCell[]} */
+    const cells = [];
+    for (const child of tr.children) {
+      const tag = child.tagName.toLowerCase();
+      if (tag !== 'td' && tag !== 'th') continue;
+      /** @type {Segment[]} */
+      const cellSegments = [];
+      for (const node of child.childNodes) walk(node, maths, cellSegments);
+      cells.push({ kind: 'cell', isHeader: tag === 'th', segments: cellSegments });
+    }
+    if (cells.length) rows.push(cells);
+  }
+  return { kind: 'table', rows };
+}
 
 /**
  * Visible text of a rendered formula (KaTeX HTML, MathJax glyph text).
@@ -107,6 +157,10 @@ function walk(node, maths, segments) {
         html: node.outerHTML,
         src: imageSrc(/** @type {HTMLImageElement} */ (node)),
       });
+      return;
+    }
+    if (tag === 'table') {
+      segments.push(extractTable(node, maths));
       return;
     }
     if (node.matches(MATH_TWIN_SELECTOR)) return;

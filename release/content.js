@@ -225,6 +225,12 @@ html, body, *, *::before, *::after {
     removeStyle();
   }
 
+  // src/lib/invisible.js
+  var INVISIBLE_CHARS_RE = /[\u200b\u200c\u200d\u2060\ufeff]/g;
+  function stripInvisibleChars(text) {
+    return String(text ?? "").replace(INVISIBLE_CHARS_RE, "");
+  }
+
   // src/lib/cleanup.js
   function cleanupText(text) {
     let t = cleanupSoftLockAndZwsp(String(text ?? ""));
@@ -240,8 +246,7 @@ html, body, *, *::before, *::after {
     return String(text ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   }
   function cleanupSoftLockAndZwsp(text) {
-    let t = String(text ?? "");
-    t = t.replace(/[\u200b\u200c\u200d\ufeff]/g, "");
+    let t = stripInvisibleChars(text);
     t = t.replace(
       /откройте[\s\u00a0]*https?:\/\/(?:www\.)?stepik\.org\/lesson\S*/gi,
       ""
@@ -284,7 +289,7 @@ html, body, *, *::before, *::after {
 
   // src/lib/sources/katex.js
   function normalizeAnnotationTex(raw) {
-    let t = String(raw ?? "");
+    let t = stripInvisibleChars(raw);
     t = t.replace(/\\\u2009/g, "\\,");
     t = t.replace(/\\\u200a/gi, "\\:");
     t = t.replace(/\\\u205f/g, "\\;");
@@ -557,9 +562,40 @@ html, body, *, *::before, *::after {
     "style",
     ".MathJax_Preview"
   ].join(", ");
-  var BLOCK_SELECTOR = "p, div, li, ul, ol, h1, h2, h3, h4, h5, h6, blockquote, pre, tr, table, section, article, br";
+  var BLOCK_SELECTOR = "p, div, li, ul, ol, h1, h2, h3, h4, h5, h6, blockquote, pre, section, article, br";
   var BLOCK_BREAK = "\uE004";
   var MATH_PLACEHOLDER = "lcs-math";
+  function tableRows(table) {
+    const rows = [];
+    for (const child of table.children) {
+      const tag = child.tagName.toLowerCase();
+      if (tag === "tr") {
+        rows.push(child);
+        continue;
+      }
+      if (tag === "thead" || tag === "tbody" || tag === "tfoot") {
+        for (const row of child.children) {
+          if (row.tagName.toLowerCase() === "tr") rows.push(row);
+        }
+      }
+    }
+    return rows;
+  }
+  function extractTable(table, maths) {
+    const rows = [];
+    for (const tr of tableRows(table)) {
+      const cells = [];
+      for (const child of tr.children) {
+        const tag = child.tagName.toLowerCase();
+        if (tag !== "td" && tag !== "th") continue;
+        const cellSegments = [];
+        for (const node of child.childNodes) walk(node, maths, cellSegments);
+        cells.push({ kind: "cell", isHeader: tag === "th", segments: cellSegments });
+      }
+      if (cells.length) rows.push(cells);
+    }
+    return { kind: "table", rows };
+  }
   function visibleMathText(root) {
     const clone = (
       /** @type {Element} */
@@ -615,6 +651,10 @@ html, body, *, *::before, *::after {
         });
         return;
       }
+      if (tag === "table") {
+        segments.push(extractTable(node, maths));
+        return;
+      }
       if (node.matches(MATH_TWIN_SELECTOR)) return;
     }
     const isBlock = node instanceof Element && node.matches(BLOCK_SELECTOR);
@@ -665,7 +705,9 @@ html, body, *, *::before, *::after {
   var MATH_CLOSE = "\uE001";
   var IMAGE_OPEN = "\uE002";
   var IMAGE_CLOSE = "\uE003";
-  var TOKEN_RE = /\uE000(\d+)\uE001|\uE002(\d+)\uE003/g;
+  var TABLE_OPEN = "\uE005";
+  var TABLE_CLOSE = "\uE006";
+  var TOKEN_RE = /\uE000(\d+)\uE001|\uE002(\d+)\uE003|\uE005(\d+)\uE006/g;
   function notionMath(math) {
     const tex = stripEquationTags(math.tex);
     if (!tex) return math.visible;
@@ -678,10 +720,73 @@ $$${tex}$$
     if (target === "office") return math.visible;
     return wrapLatex(math.tex, math.display, delimiterStyle) || math.visible;
   }
+  function cellPlain(segments, target, delimiterStyle) {
+    let out = "";
+    for (const seg of segments) {
+      if (seg.kind === "text") out += seg.text.replaceAll(BLOCK_BREAK, " ");
+      else if (seg.kind === "math") out += mathText(seg, target, delimiterStyle);
+      else if (seg.kind === "image") {
+        if (target === "notion" && seg.src) out += ` ${seg.src} `;
+      }
+    }
+    return cleanupText(out);
+  }
+  function flattenTablePlain(table, target, delimiterStyle) {
+    const parts = [];
+    for (const row of table.rows) {
+      for (const cell of row) {
+        const text = cellPlain(cell.segments, target, delimiterStyle);
+        if (text) parts.push(text);
+      }
+    }
+    return parts.join(" ");
+  }
+  function pipeTablePlain(table, target, delimiterStyle) {
+    if (!table.rows.length) return "";
+    const width = Math.max(...table.rows.map((r) => r.length));
+    const lines = table.rows.map((row) => {
+      const cells = [];
+      for (let c = 0; c < width; c++) {
+        const cell = row[c];
+        cells.push(cell ? cellPlain(cell.segments, target, delimiterStyle) : "");
+      }
+      return `| ${cells.join(" | ")} |`;
+    });
+    const sep = `| ${Array.from({ length: width }, () => "---").join(" | ")} |`;
+    const hasHeader = table.rows[0]?.some((c) => c.isHeader);
+    if (hasHeader && lines.length) {
+      return [lines[0], sep, ...lines.slice(1)].join("\n");
+    }
+    return [sep, ...lines].join("\n");
+  }
+  function cellHtml(segments, target, delimiterStyle) {
+    let out = "";
+    for (const seg of segments) {
+      if (seg.kind === "text") {
+        out += escapeHtml(seg.text.replaceAll(BLOCK_BREAK, " "));
+      } else if (seg.kind === "math") {
+        out += escapeHtml(mathText(seg, target, delimiterStyle));
+      } else if (seg.kind === "image") {
+        out += seg.html;
+      }
+    }
+    return out.trim();
+  }
+  function tableHtml(table, target, delimiterStyle) {
+    const body = table.rows.map((row) => {
+      const cells = row.map((cell) => {
+        const tag = cell.isHeader ? "th" : "td";
+        return `<${tag}>${cellHtml(cell.segments, target, delimiterStyle)}</${tag}>`;
+      }).join("");
+      return `<tr>${cells}</tr>`;
+    }).join("");
+    return `<table>${body}</table>`;
+  }
   function tokenize(segments, target) {
     const maths = [];
     const images = [];
     const imageSrcs = [];
+    const tables = [];
     let joined = "";
     for (const seg of segments) {
       if (seg.kind === "text") {
@@ -689,6 +794,9 @@ $$${tex}$$
       } else if (seg.kind === "math") {
         joined += `${MATH_OPEN}${maths.length}${MATH_CLOSE}`;
         maths.push(seg);
+      } else if (seg.kind === "table") {
+        joined += `${TABLE_OPEN}${tables.length}${TABLE_CLOSE}`;
+        tables.push(seg);
       } else {
         joined += `${IMAGE_OPEN}${images.length}${IMAGE_CLOSE}`;
         images.push(seg.html);
@@ -696,18 +804,27 @@ $$${tex}$$
       }
     }
     const breaks = target === "notion" ? joined : joined.replaceAll(BLOCK_BREAK, " ");
-    return { cleaned: cleanupText(breaks), maths, images, imageSrcs };
+    return { cleaned: cleanupText(breaks), maths, images, imageSrcs, tables };
   }
   function tidyLines(text, keepParagraphs) {
     const breaks = keepParagraphs ? "\n\n" : "\n";
     return text.replaceAll(BLOCK_BREAK, breaks).replace(/ *\n */g, "\n").replace(keepParagraphs ? /\n{3,}/g : /\n{2,}/g, keepParagraphs ? "\n\n" : "\n").replace(/ {2,}/g, " ").trim();
   }
   function renderSelection(extracted, { target, delimiterStyle = "dollar" }) {
-    const { cleaned, maths, images, imageSrcs } = tokenize(extracted.segments, target);
+    const { cleaned, maths, images, imageSrcs, tables } = tokenize(extracted.segments, target);
     const plain = tidyLines(
-      cleaned.replace(TOKEN_RE, (_, mathIndex, imageIndex) => {
+      cleaned.replace(TOKEN_RE, (_, mathIndex, imageIndex, tableIndex) => {
         if (mathIndex !== void 0) {
           return mathText(maths[Number(mathIndex)], target, delimiterStyle);
+        }
+        if (tableIndex !== void 0) {
+          const table = tables[Number(tableIndex)];
+          if (target === "notion") {
+            return flattenTablePlain(table, target, delimiterStyle);
+          }
+          return `
+${pipeTablePlain(table, target, delimiterStyle)}
+`;
         }
         const src = target === "notion" ? imageSrcs[Number(imageIndex)] : "";
         return src ? `
@@ -721,10 +838,15 @@ ${src}
     if (target === "office") {
       return { plain, html: extracted.richHtml || plainTextToClipboardHtml(plain) };
     }
-    const html = escapeHtml(cleaned).replace(
-      TOKEN_RE,
-      (_, mathIndex, imageIndex) => mathIndex !== void 0 ? escapeHtml(mathText(maths[Number(mathIndex)], target, delimiterStyle)) : images[Number(imageIndex)] || ""
-    );
+    const html = escapeHtml(cleaned).replace(TOKEN_RE, (_, mathIndex, imageIndex, tableIndex) => {
+      if (mathIndex !== void 0) {
+        return escapeHtml(mathText(maths[Number(mathIndex)], target, delimiterStyle));
+      }
+      if (tableIndex !== void 0) {
+        return tableHtml(tables[Number(tableIndex)], target, delimiterStyle);
+      }
+      return images[Number(imageIndex)] || "";
+    });
     return { plain, html };
   }
 

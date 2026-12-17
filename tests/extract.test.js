@@ -130,6 +130,14 @@ describe('Stepik KaTeX', () => {
     expect(normalizeAnnotationTex('f(n) \\geq\u00a0c\\cdot g(n)')).toBe('f(n) \\geq c\\cdot g(n)');
   });
 
+  it('strips zero-width anti-copy chars that split TeX commands (codege)', () => {
+    const raw =
+      '((y\u200c \\r\u200cigh\u200ctar\u200crow\u200c x)\u200c \\r\u200cigh\u200ctar\u200crow\u200c z)\u200c \\l\u200cor \u200c(w \u200c\\ri\u200cght\u200carr\u200cow \u200cz)';
+    expect(normalizeAnnotationTex(raw)).toBe(
+      '((y \\rightarrow x) \\rightarrow z) \\lor (w \\rightarrow z)'
+    );
+  });
+
   it('rail expansion keeps \\, not broken \\ space', () => {
     const plain = markdownPlain('stepik-rail-expansion.html');
     expect(plain).toContain('$0\\,^\\circ \\textrm{C}$');
@@ -144,6 +152,35 @@ describe('Stepik KaTeX', () => {
   });
 });
 
+describe('codege truth-table fixture', () => {
+  it('markdown: clean TeX, clean prose, pipe table + HTML table', () => {
+    const payload = render(fixtureFragment('codege-truth-table.html'), 'markdown');
+    expect(payload?.plain).toContain(
+      '$((y \\rightarrow x) \\rightarrow z) \\lor (w \\rightarrow z)$'
+    );
+    expect(payload?.plain).toContain('Миша заполнял таблицу истинности логической функции F');
+    expect(payload?.plain).not.toContain('\u200c');
+    expect(payload?.plain).toMatch(/\|\s*---/);
+    expect(payload?.plain).toMatch(/\|\s*F\s*\|/);
+    expect(payload?.plain).toMatch(/\|\s*0\s*\|\s*0\s*\|\s*0\s*\|/);
+    expect(payload?.html).toContain('<table>');
+    expect(payload?.html).toContain('<th>F</th>');
+    expect(payload?.html).toContain(
+      '$((y \\rightarrow x) \\rightarrow z) \\lor (w \\rightarrow z)$'
+    );
+  });
+
+  it('notion: clean TeX, flat table (no pipe / no html)', () => {
+    const payload = render(fixtureFragment('codege-truth-table.html'), 'notion');
+    expect(payload?.plain).toContain(
+      '$$((y \\rightarrow x) \\rightarrow z) \\lor (w \\rightarrow z)$$'
+    );
+    expect(payload?.plain).not.toContain('|');
+    expect(payload?.plain).toMatch(/F/);
+    expect(payload?.html).toBeNull();
+  });
+});
+
 describe('cleanup', () => {
   it('strips Stepik soft-lock including glued and ZWSP', () => {
     const plain = render(fixtureFragment('stepik-softlock.html'), 'markdown')?.plain ?? '';
@@ -154,6 +191,7 @@ describe('cleanup', () => {
 
   it('cleanupText removes ZWSP and collapses NBSP noise', () => {
     expect(cleanupText('a\u200b b\u00a0\u00a0c')).toBe('a b c');
+    expect(cleanupText('a\u2060b')).toBe('ab');
   });
 
   it('cleanupText collapses all newlines from math chrome', () => {

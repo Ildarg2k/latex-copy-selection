@@ -39,6 +39,18 @@ describe('extractSegments', () => {
     expect(kinds).toEqual(['image', 'math']);
   });
 
+  it('keeps HTML tables as table segments with header cells', () => {
+    const { segments } = extractSegments(fixtureFragment('codege-truth-table.html'));
+    const table = segments.find((s) => s.kind === 'table');
+    expect(table?.kind).toBe('table');
+    if (table?.kind !== 'table') return;
+    expect(table.rows).toHaveLength(4);
+    expect(table.rows[0]).toHaveLength(5);
+    expect(table.rows[0][4]).toMatchObject({ kind: 'cell', isHeader: true });
+    expect(table.rows[0][4].segments).toEqual([{ kind: 'text', text: 'F' }]);
+    expect(table.rows[1][2].segments).toEqual([{ kind: 'text', text: '0' }]);
+  });
+
   it('keeps original MathML in richHtml for Office paste', () => {
     const { richHtml } = extractSegments(htmlFragment(STEPIK_KATEX));
     expect(richHtml).toContain('katex-mathml');

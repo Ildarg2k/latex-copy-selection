@@ -60,6 +60,8 @@ Extra cleanup: Stepik soft-lock fragments; empty NBSP wrappers; `\tag{…}` / `\
 
 KaTeX annotations sometimes encode thin spaces as `\` + Unicode space; **1.3.3+** restores `\,` / `\:` / `\;` so clipboard TeX matches Stepik source (e.g. `$0\,^\circ \textrm{C}$`). Paste targets that do not implement `\,` may still mis-render — that is a destination-editor issue, not a copy bug.
 
+**1.4.1+:** strips zero-width anti-copy characters (U+200C and friends) inside KaTeX annotations (e.g. codege.ru splitting `\rightarrow`), and keeps HTML `<table>` structure in Markdown/Office clipboard (pipe table in plain text; Notion still flattens).
+
 ## Docs
 
 | Doc | Contents |

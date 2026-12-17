@@ -1,3 +1,5 @@
+import { stripInvisibleChars } from '../invisible.js';
+
 /**
  * @typedef {{ tex: string, display: boolean, root: Element }} MathHit
  */
@@ -7,11 +9,14 @@
  * space (U+2009 / U+200A / U+205F). A naive `\s+` collapse turns those into
  * broken `\ ` (backslash + ordinary space). Restore TeX spacing commands first.
  *
+ * codege.ru (and similar) also inject U+200C into annotation TeX, which splits
+ * commands (`\r` + `ightarrow`). Strip those before spacing fixes.
+ *
  * @param {string} raw
  * @returns {string}
  */
 export function normalizeAnnotationTex(raw) {
-  let t = String(raw ?? '');
+  let t = stripInvisibleChars(raw);
   // Restore thin/medium/thick space after a single backslash
   t = t.replace(/\\\u2009/g, '\\,');
   t = t.replace(/\\\u200a/gi, '\\:');
