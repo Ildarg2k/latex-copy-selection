@@ -565,6 +565,29 @@ html, body, *, *::before, *::after {
   var BLOCK_SELECTOR = "p, div, li, ul, ol, h1, h2, h3, h4, h5, h6, blockquote, section, article, br";
   var BLOCK_BREAK = "\uE004";
   var MATH_PLACEHOLDER = "lcs-math";
+  var FORMAT_MARKS = {
+    strong: { open: "\uE010", close: "\uE011", tag: "strong", md: "**" },
+    em: { open: "\uE012", close: "\uE013", tag: "em", md: "*" },
+    sub: { open: "\uE014", close: "\uE015", tag: "sub", md: "" },
+    sup: { open: "\uE016", close: "\uE017", tag: "sup", md: "" },
+    u: { open: "\uE018", close: "\uE019", tag: "u", md: "" },
+    s: { open: "\uE01A", close: "\uE01B", tag: "s", md: "~~" },
+    code: { open: "\uE01C", close: "\uE01D", tag: "code", md: "`" }
+  };
+  var FORMAT_TAG_ALIASES = {
+    strong: "strong",
+    b: "strong",
+    em: "em",
+    i: "em",
+    sub: "sub",
+    sup: "sup",
+    u: "u",
+    s: "s",
+    strike: "s",
+    del: "s",
+    code: "code"
+  };
+  var FORMAT_MARK_RE = /[\uE010-\uE01D]/g;
   function tableRows(table) {
     const rows = [];
     for (const child of table.children) {
@@ -662,6 +685,14 @@ html, body, *, *::before, *::after {
         return;
       }
       if (node.matches(MATH_TWIN_SELECTOR)) return;
+      const fmtKey = Object.hasOwn(FORMAT_TAG_ALIASES, tag) ? FORMAT_TAG_ALIASES[tag] : null;
+      if (fmtKey) {
+        const mark = FORMAT_MARKS[fmtKey];
+        pushText(segments, mark.open);
+        for (const child of node.childNodes) walk(child, maths, segments);
+        pushText(segments, mark.close);
+        return;
+      }
     }
     const isBlock = node instanceof Element && node.matches(BLOCK_SELECTOR);
     if (isBlock) pushText(segments, BLOCK_BREAK);
@@ -717,6 +748,21 @@ html, body, *, *::before, *::after {
   var CODE_CLOSE = "\uE008";
   var TOKEN_RE = /\uE000(\d+)\uE001|\uE002(\d+)\uE003|\uE005(\d+)\uE006|\uE007(\d+)\uE008/g;
   var BLOCK_TOKEN_SPLIT_RE = /(\uE005\d+\uE006|\uE007\d+\uE008)/;
+  var stripMarks = (text) => text.replace(FORMAT_MARK_RE, "");
+  function marksToHtml(escaped) {
+    let out = escaped;
+    for (const m of Object.values(FORMAT_MARKS)) {
+      out = out.replaceAll(m.open, `<${m.tag}>`).replaceAll(m.close, `</${m.tag}>`);
+    }
+    return out;
+  }
+  function marksToMarkdown(text) {
+    let out = text;
+    for (const m of Object.values(FORMAT_MARKS)) {
+      out = out.replaceAll(m.open, m.md).replaceAll(m.close, m.md);
+    }
+    return out;
+  }
   function notionMath(math) {
     const tex = stripEquationTags(math.tex);
     if (!tex) return math.visible;
@@ -732,7 +778,7 @@ $$${tex}$$
   function codeText(code, target, delimiterStyle) {
     let raw = "";
     for (const seg of code.segments) {
-      if (seg.kind === "text") raw += seg.text.replaceAll(BLOCK_BREAK, "\n");
+      if (seg.kind === "text") raw += stripMarks(seg.text).replaceAll(BLOCK_BREAK, "\n");
       else if (seg.kind === "math") raw += mathText(seg, target, delimiterStyle);
       else if (seg.kind === "code") raw += codeText(seg, target, delimiterStyle);
     }
@@ -744,7 +790,7 @@ $$${tex}$$
   function cellPlain(segments, target, delimiterStyle) {
     let out = "";
     for (const seg of segments) {
-      if (seg.kind === "text") out += seg.text.replaceAll(BLOCK_BREAK, " ");
+      if (seg.kind === "text") out += stripMarks(seg.text).replaceAll(BLOCK_BREAK, " ");
       else if (seg.kind === "math") out += mathText(seg, target, delimiterStyle);
       else if (seg.kind === "code") out += ` ${cellPlain(seg.segments, target, delimiterStyle)} `;
       else if (seg.kind === "image") {
@@ -785,7 +831,7 @@ $$${tex}$$
     let out = "";
     for (const seg of segments) {
       if (seg.kind === "text") {
-        out += escapeHtml(seg.text.replaceAll(BLOCK_BREAK, " "));
+        out += marksToHtml(escapeHtml(seg.text.replaceAll(BLOCK_BREAK, " ")));
       } else if (seg.kind === "math") {
         out += escapeHtml(mathText(seg, target, delimiterStyle));
       } else if (seg.kind === "code") {
@@ -838,7 +884,8 @@ $$${tex}$$
       }
     };
     for (const seg of segments) append(seg);
-    return { cleaned: cleanupText(joined), maths, images, imageSrcs, tables, codes };
+    const prepared = target === "markdown" ? joined : stripMarks(joined);
+    return { cleaned: cleanupText(prepared), maths, images, imageSrcs, tables, codes };
   }
   function tidyLines(text, keepParagraphs) {
     const breaks = keepParagraphs ? "\n\n" : "\n";
@@ -871,7 +918,7 @@ ${src}
       }),
       true
     );
-    const plain = plainTokens.replace(
+    const plain = marksToMarkdown(plainTokens).replace(
       new RegExp(`${CODE_OPEN}(\\d+)${CODE_CLOSE}`, "g"),
       (_, index) => `\`\`\`
 ${codeText(codes[Number(index)], target, delimiterStyle)}
@@ -882,7 +929,7 @@ ${codeText(codes[Number(index)], target, delimiterStyle)}
     if (target === "office") {
       return { plain, html: extracted.richHtml || plainTextToClipboardHtml(plain) };
     }
-    const inline = (chunk) => escapeHtml(chunk).replace(
+    const inline = (chunk) => marksToHtml(escapeHtml(chunk)).replace(
       TOKEN_RE,
       (_, mathIndex, imageIndex) => mathIndex !== void 0 ? escapeHtml(mathText(maths[Number(mathIndex)], target, delimiterStyle)) : images[Number(imageIndex)] || ""
     );

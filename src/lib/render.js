@@ -4,7 +4,7 @@ import {
   escapeHtml,
   plainTextToClipboardHtml,
 } from './cleanup.js';
-import { BLOCK_BREAK } from './segments.js';
+import { BLOCK_BREAK, FORMAT_MARKS, FORMAT_MARK_RE } from './segments.js';
 import { stripEquationTags, wrapLatex } from './delimiters.js';
 
 /**
@@ -30,6 +30,27 @@ const CODE_CLOSE = '\uE008';
 const TOKEN_RE =
   /\uE000(\d+)\uE001|\uE002(\d+)\uE003|\uE005(\d+)\uE006|\uE007(\d+)\uE008/g;
 const BLOCK_TOKEN_SPLIT_RE = /(\uE005\d+\uE006|\uE007\d+\uE008)/;
+
+/** @param {string} text */
+const stripMarks = (text) => text.replace(FORMAT_MARK_RE, '');
+
+/** Escaped text with formatting markers → inline HTML tags. */
+function marksToHtml(escaped) {
+  let out = escaped;
+  for (const m of Object.values(FORMAT_MARKS)) {
+    out = out.replaceAll(m.open, `<${m.tag}>`).replaceAll(m.close, `</${m.tag}>`);
+  }
+  return out;
+}
+
+/** Plain text with formatting markers → Markdown emphasis. */
+function marksToMarkdown(text) {
+  let out = text;
+  for (const m of Object.values(FORMAT_MARKS)) {
+    out = out.replaceAll(m.open, m.md).replaceAll(m.close, m.md);
+  }
+  return out;
+}
 
 /**
  * Notion turns `$$tex$$` in pasted plain text into an inline equation.
@@ -65,7 +86,7 @@ function mathText(math, target, delimiterStyle) {
 function codeText(code, target, delimiterStyle) {
   let raw = '';
   for (const seg of code.segments) {
-    if (seg.kind === 'text') raw += seg.text.replaceAll(BLOCK_BREAK, '\n');
+    if (seg.kind === 'text') raw += stripMarks(seg.text).replaceAll(BLOCK_BREAK, '\n');
     else if (seg.kind === 'math') raw += mathText(seg, target, delimiterStyle);
     else if (seg.kind === 'code') raw += codeText(seg, target, delimiterStyle);
   }
@@ -87,7 +108,7 @@ function codeText(code, target, delimiterStyle) {
 function cellPlain(segments, target, delimiterStyle) {
   let out = '';
   for (const seg of segments) {
-    if (seg.kind === 'text') out += seg.text.replaceAll(BLOCK_BREAK, ' ');
+    if (seg.kind === 'text') out += stripMarks(seg.text).replaceAll(BLOCK_BREAK, ' ');
     else if (seg.kind === 'math') out += mathText(seg, target, delimiterStyle);
     else if (seg.kind === 'code') out += ` ${cellPlain(seg.segments, target, delimiterStyle)} `;
     else if (seg.kind === 'image') {
@@ -153,7 +174,7 @@ function cellHtml(segments, target, delimiterStyle) {
   let out = '';
   for (const seg of segments) {
     if (seg.kind === 'text') {
-      out += escapeHtml(seg.text.replaceAll(BLOCK_BREAK, ' '));
+      out += marksToHtml(escapeHtml(seg.text.replaceAll(BLOCK_BREAK, ' ')));
     } else if (seg.kind === 'math') {
       out += escapeHtml(mathText(seg, target, delimiterStyle));
     } else if (seg.kind === 'code') {
@@ -238,7 +259,8 @@ function tokenize(segments, target) {
   };
   for (const seg of segments) append(seg);
 
-  return { cleaned: cleanupText(joined), maths, images, imageSrcs, tables, codes };
+  const prepared = target === 'markdown' ? joined : stripMarks(joined);
+  return { cleaned: cleanupText(prepared), maths, images, imageSrcs, tables, codes };
 }
 
 /**
@@ -285,7 +307,7 @@ export function renderSelection(extracted, { target, delimiterStyle = 'dollar' }
     }),
     true
   );
-  const plain = plainTokens.replace(
+  const plain = marksToMarkdown(plainTokens).replace(
     new RegExp(`${CODE_OPEN}(\\d+)${CODE_CLOSE}`, 'g'),
     (_, index) => `\`\`\`\n${codeText(codes[Number(index)], target, delimiterStyle)}\n\`\`\``
   );
@@ -297,7 +319,7 @@ export function renderSelection(extracted, { target, delimiterStyle = 'dollar' }
   }
 
   const inline = (chunk) =>
-    escapeHtml(chunk).replace(TOKEN_RE, (_, mathIndex, imageIndex) =>
+    marksToHtml(escapeHtml(chunk)).replace(TOKEN_RE, (_, mathIndex, imageIndex) =>
       mathIndex !== undefined
         ? escapeHtml(mathText(maths[Number(mathIndex)], target, delimiterStyle))
         : images[Number(imageIndex)] || ''

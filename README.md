@@ -60,6 +60,8 @@ Extra cleanup: Stepik soft-lock fragments; empty NBSP wrappers; `\tag{…}` / `\
 
 KaTeX annotations sometimes encode thin spaces as `\` + Unicode space; **1.3.3+** restores `\,` / `\:` / `\;` so clipboard TeX matches Stepik source (e.g. `$0\,^\circ \textrm{C}$`). Paste targets that do not implement `\,` may still mis-render — that is a destination-editor issue, not a copy bug.
 
+**1.4.3+:** Markdown copy keeps inline formatting: bold, italic, sub/sup, underline, strike, inline code (`<strong>` etc. in HTML, `**` / `*` / `` ` `` / `~~` in plain). Notion and Office plain text drop the formatting as before.
+
 **1.4.2+:** Markdown/Office copy keeps paragraph structure (`<p>` blocks in HTML, blank lines in plain text) and `<pre>` as a code block (` ``` ` in plain, `<pre><code>` in HTML). Notion unchanged.
 
 **1.4.1+:** strips zero-width anti-copy characters (U+200C and friends) inside KaTeX annotations (e.g. codege.ru splitting `\rightarrow`), and keeps HTML `<table>` structure in Markdown/Office clipboard (pipe table in plain text; Notion still flattens).

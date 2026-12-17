@@ -33,6 +33,40 @@ export const BLOCK_BREAK = '\uE004';
 const MATH_PLACEHOLDER = 'lcs-math';
 
 /**
+ * Inline formatting survives as private-use marker pairs inside text segments
+ * (open, close, HTML tag, markdown fence). Renderers turn them into tags / `**`,
+ * or strip them (Notion, office plain, code blocks, table plain text).
+ * @type {Record<string, { open: string, close: string, tag: string, md: string }>}
+ */
+export const FORMAT_MARKS = {
+  strong: { open: '\uE010', close: '\uE011', tag: 'strong', md: '**' },
+  em: { open: '\uE012', close: '\uE013', tag: 'em', md: '*' },
+  sub: { open: '\uE014', close: '\uE015', tag: 'sub', md: '' },
+  sup: { open: '\uE016', close: '\uE017', tag: 'sup', md: '' },
+  u: { open: '\uE018', close: '\uE019', tag: 'u', md: '' },
+  s: { open: '\uE01A', close: '\uE01B', tag: 's', md: '~~' },
+  code: { open: '\uE01C', close: '\uE01D', tag: 'code', md: '`' },
+};
+
+/** HTML tag name → FORMAT_MARKS key. */
+const FORMAT_TAG_ALIASES = {
+  strong: 'strong',
+  b: 'strong',
+  em: 'em',
+  i: 'em',
+  sub: 'sub',
+  sup: 'sup',
+  u: 'u',
+  s: 's',
+  strike: 's',
+  del: 's',
+  code: 'code',
+};
+
+/** Any formatting marker char. */
+export const FORMAT_MARK_RE = /[\uE010-\uE01D]/g;
+
+/**
  * Direct row elements under a table (thead/tbody/tfoot or bare tr).
  * @param {Element} table
  * @returns {Element[]}
@@ -172,6 +206,14 @@ function walk(node, maths, segments) {
       return;
     }
     if (node.matches(MATH_TWIN_SELECTOR)) return;
+    const fmtKey = Object.hasOwn(FORMAT_TAG_ALIASES, tag) ? FORMAT_TAG_ALIASES[tag] : null;
+    if (fmtKey) {
+      const mark = FORMAT_MARKS[fmtKey];
+      pushText(segments, mark.open);
+      for (const child of node.childNodes) walk(child, maths, segments);
+      pushText(segments, mark.close);
+      return;
+    }
   }
 
   const isBlock = node instanceof Element && node.matches(BLOCK_SELECTOR);

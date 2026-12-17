@@ -198,6 +198,24 @@ describe('codege paragraphs and <pre>', () => {
     expect(plain).toContain('Определите количество точек.');
   });
 
+  it('markdown: keeps bold as <strong> in html and ** in plain', () => {
+    const { plain, html } = render(frag(), 'markdown') ?? {};
+    expect(html).toContain('<strong>Поднять хвост</strong>');
+    expect(html).toContain('<strong>Вперёд n</strong>');
+    expect(plain).toContain('**Поднять хвост**');
+    expect(html).not.toMatch(/[\uE010-\uE01D]/);
+    expect(plain).not.toMatch(/[\uE010-\uE01D]/);
+  });
+
+  it('notion and office plain: no markers, no ** (formatting dropped)', () => {
+    for (const target of /** @type {const} */ (['notion', 'office'])) {
+      const { plain } = render(frag(), target) ?? {};
+      expect(plain).toContain('Поднять хвост, означающая');
+      expect(plain).not.toContain('**');
+      expect(plain).not.toMatch(/[\uE010-\uE01D]/);
+    }
+  });
+
   it('notion: unchanged flat paragraphs, no html', () => {
     const payload = render(frag(), 'notion');
     expect(payload?.html).toBeNull();
