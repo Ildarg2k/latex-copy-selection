@@ -562,7 +562,7 @@ html, body, *, *::before, *::after {
     "style",
     ".MathJax_Preview"
   ].join(", ");
-  var BLOCK_SELECTOR = "p, div, li, ul, ol, h1, h2, h3, h4, h5, h6, blockquote, pre, section, article, br";
+  var BLOCK_SELECTOR = "p, div, li, ul, ol, h1, h2, h3, h4, h5, h6, blockquote, section, article, br";
   var BLOCK_BREAK = "\uE004";
   var MATH_PLACEHOLDER = "lcs-math";
   function tableRows(table) {
@@ -655,6 +655,12 @@ html, body, *, *::before, *::after {
         segments.push(extractTable(node, maths));
         return;
       }
+      if (tag === "pre") {
+        const inner = [];
+        for (const child of node.childNodes) walk(child, maths, inner);
+        segments.push({ kind: "code", segments: inner });
+        return;
+      }
       if (node.matches(MATH_TWIN_SELECTOR)) return;
     }
     const isBlock = node instanceof Element && node.matches(BLOCK_SELECTOR);
@@ -707,7 +713,10 @@ html, body, *, *::before, *::after {
   var IMAGE_CLOSE = "\uE003";
   var TABLE_OPEN = "\uE005";
   var TABLE_CLOSE = "\uE006";
-  var TOKEN_RE = /\uE000(\d+)\uE001|\uE002(\d+)\uE003|\uE005(\d+)\uE006/g;
+  var CODE_OPEN = "\uE007";
+  var CODE_CLOSE = "\uE008";
+  var TOKEN_RE = /\uE000(\d+)\uE001|\uE002(\d+)\uE003|\uE005(\d+)\uE006|\uE007(\d+)\uE008/g;
+  var BLOCK_TOKEN_SPLIT_RE = /(\uE005\d+\uE006|\uE007\d+\uE008)/;
   function notionMath(math) {
     const tex = stripEquationTags(math.tex);
     if (!tex) return math.visible;
@@ -720,11 +729,24 @@ $$${tex}$$
     if (target === "office") return math.visible;
     return wrapLatex(math.tex, math.display, delimiterStyle) || math.visible;
   }
+  function codeText(code, target, delimiterStyle) {
+    let raw = "";
+    for (const seg of code.segments) {
+      if (seg.kind === "text") raw += seg.text.replaceAll(BLOCK_BREAK, "\n");
+      else if (seg.kind === "math") raw += mathText(seg, target, delimiterStyle);
+      else if (seg.kind === "code") raw += codeText(seg, target, delimiterStyle);
+    }
+    const lines = raw.split(/\r?\n/).map((line) => cleanupSoftLockAndZwsp(line).replace(/\u00a0/g, " ").trimEnd());
+    while (lines.length && !lines[0].trim()) lines.shift();
+    while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+    return lines.join("\n");
+  }
   function cellPlain(segments, target, delimiterStyle) {
     let out = "";
     for (const seg of segments) {
       if (seg.kind === "text") out += seg.text.replaceAll(BLOCK_BREAK, " ");
       else if (seg.kind === "math") out += mathText(seg, target, delimiterStyle);
+      else if (seg.kind === "code") out += ` ${cellPlain(seg.segments, target, delimiterStyle)} `;
       else if (seg.kind === "image") {
         if (target === "notion" && seg.src) out += ` ${seg.src} `;
       }
@@ -766,6 +788,8 @@ $$${tex}$$
         out += escapeHtml(seg.text.replaceAll(BLOCK_BREAK, " "));
       } else if (seg.kind === "math") {
         out += escapeHtml(mathText(seg, target, delimiterStyle));
+      } else if (seg.kind === "code") {
+        out += cellHtml(seg.segments, target, delimiterStyle);
       } else if (seg.kind === "image") {
         out += seg.html;
       }
@@ -787,8 +811,9 @@ $$${tex}$$
     const images = [];
     const imageSrcs = [];
     const tables = [];
+    const codes = [];
     let joined = "";
-    for (const seg of segments) {
+    const append = (seg) => {
       if (seg.kind === "text") {
         joined += seg.text;
       } else if (seg.kind === "math") {
@@ -797,23 +822,35 @@ $$${tex}$$
       } else if (seg.kind === "table") {
         joined += `${TABLE_OPEN}${tables.length}${TABLE_CLOSE}`;
         tables.push(seg);
+      } else if (seg.kind === "code") {
+        if (target === "notion") {
+          joined += BLOCK_BREAK;
+          for (const inner of seg.segments) append(inner);
+          joined += BLOCK_BREAK;
+        } else {
+          joined += `${BLOCK_BREAK}${CODE_OPEN}${codes.length}${CODE_CLOSE}${BLOCK_BREAK}`;
+          codes.push(seg);
+        }
       } else {
         joined += `${IMAGE_OPEN}${images.length}${IMAGE_CLOSE}`;
         images.push(seg.html);
         imageSrcs.push(seg.src);
       }
-    }
-    const breaks = target === "notion" ? joined : joined.replaceAll(BLOCK_BREAK, " ");
-    return { cleaned: cleanupText(breaks), maths, images, imageSrcs, tables };
+    };
+    for (const seg of segments) append(seg);
+    return { cleaned: cleanupText(joined), maths, images, imageSrcs, tables, codes };
   }
   function tidyLines(text, keepParagraphs) {
     const breaks = keepParagraphs ? "\n\n" : "\n";
     return text.replaceAll(BLOCK_BREAK, breaks).replace(/ *\n */g, "\n").replace(keepParagraphs ? /\n{3,}/g : /\n{2,}/g, keepParagraphs ? "\n\n" : "\n").replace(/ {2,}/g, " ").trim();
   }
   function renderSelection(extracted, { target, delimiterStyle = "dollar" }) {
-    const { cleaned, maths, images, imageSrcs, tables } = tokenize(extracted.segments, target);
-    const plain = tidyLines(
-      cleaned.replace(TOKEN_RE, (_, mathIndex, imageIndex, tableIndex) => {
+    const { cleaned, maths, images, imageSrcs, tables, codes } = tokenize(
+      extracted.segments,
+      target
+    );
+    const plainTokens = tidyLines(
+      cleaned.replace(TOKEN_RE, (match, mathIndex, imageIndex, tableIndex, codeIndex) => {
         if (mathIndex !== void 0) {
           return mathText(maths[Number(mathIndex)], target, delimiterStyle);
         }
@@ -826,27 +863,50 @@ $$${tex}$$
 ${pipeTablePlain(table, target, delimiterStyle)}
 `;
         }
+        if (codeIndex !== void 0) return match;
         const src = target === "notion" ? imageSrcs[Number(imageIndex)] : "";
         return src ? `
 ${src}
 ` : "";
       }),
-      target === "notion"
+      true
+    );
+    const plain = plainTokens.replace(
+      new RegExp(`${CODE_OPEN}(\\d+)${CODE_CLOSE}`, "g"),
+      (_, index) => `\`\`\`
+${codeText(codes[Number(index)], target, delimiterStyle)}
+\`\`\``
     );
     if (!plain) return null;
     if (target === "notion") return { plain, html: null };
     if (target === "office") {
       return { plain, html: extracted.richHtml || plainTextToClipboardHtml(plain) };
     }
-    const html = escapeHtml(cleaned).replace(TOKEN_RE, (_, mathIndex, imageIndex, tableIndex) => {
-      if (mathIndex !== void 0) {
-        return escapeHtml(mathText(maths[Number(mathIndex)], target, delimiterStyle));
+    const inline = (chunk) => escapeHtml(chunk).replace(
+      TOKEN_RE,
+      (_, mathIndex, imageIndex) => mathIndex !== void 0 ? escapeHtml(mathText(maths[Number(mathIndex)], target, delimiterStyle)) : images[Number(imageIndex)] || ""
+    );
+    const parts = [];
+    for (const chunk of cleaned.split(BLOCK_BREAK)) {
+      for (const piece of chunk.split(BLOCK_TOKEN_SPLIT_RE)) {
+        const trimmed = piece.trim();
+        if (!trimmed) continue;
+        const table = /^\uE005(\d+)\uE006$/.exec(trimmed);
+        if (table) {
+          parts.push(tableHtml(tables[Number(table[1])], target, delimiterStyle));
+          continue;
+        }
+        const code = /^\uE007(\d+)\uE008$/.exec(trimmed);
+        if (code) {
+          const body = escapeHtml(codeText(codes[Number(code[1])], target, delimiterStyle));
+          parts.push(`<pre><code>${body}</code></pre>`);
+          continue;
+        }
+        parts.push(`<p>${inline(trimmed)}</p>`);
       }
-      if (tableIndex !== void 0) {
-        return tableHtml(tables[Number(tableIndex)], target, delimiterStyle);
-      }
-      return images[Number(imageIndex)] || "";
-    });
+    }
+    const single = parts.length === 1 && parts[0].startsWith("<p>");
+    const html = single ? parts[0].slice(3, -4) : parts.join("");
     return { plain, html };
   }
 

@@ -181,6 +181,31 @@ describe('codege truth-table fixture', () => {
   });
 });
 
+describe('codege paragraphs and <pre>', () => {
+  const frag = () => fixtureFragment('codege-turtle-task.html');
+
+  it('markdown: separate <p> blocks and a <pre><code> with line breaks', () => {
+    const { plain, html } = render(frag(), 'markdown') ?? {};
+    expect(html?.match(/<p>/g)).toHaveLength(3);
+    expect(html).toMatch(/<pre><code>Повтори 6 \[Вперёд 27 Направо 90 Вперёд 45 Направо 90\]\n/);
+    expect(html?.match(/<pre>/g)).toHaveLength(1);
+    expect(html?.split('<pre><code>')[1].split('</code></pre>')[0].split('\n')).toHaveLength(5);
+    expect(html).toContain('  Опустить хвост');
+    expect(html).not.toContain('\u200c');
+    expect(plain).not.toContain('\u200c');
+    expect(plain?.split('\n\n').length).toBeGreaterThanOrEqual(4);
+    expect(plain).toContain('```\nПовтори 6');
+    expect(plain).toContain('Определите количество точек.');
+  });
+
+  it('notion: unchanged flat paragraphs, no html', () => {
+    const payload = render(frag(), 'notion');
+    expect(payload?.html).toBeNull();
+    expect(payload?.plain).not.toContain('```');
+    expect(payload?.plain).not.toContain('\u200c');
+  });
+});
+
 describe('cleanup', () => {
   it('strips Stepik soft-lock including glued and ZWSP', () => {
     const plain = render(fixtureFragment('stepik-softlock.html'), 'markdown')?.plain ?? '';

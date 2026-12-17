@@ -7,7 +7,8 @@ import { serializeRichHtml } from './selection.js';
  * @typedef {{ kind: 'image', html: string, src: string }} ImageSegment
  * @typedef {{ kind: 'cell', isHeader: boolean, segments: Segment[] }} TableCell
  * @typedef {{ kind: 'table', rows: TableCell[][] }} TableSegment
- * @typedef {TextSegment | MathSegment | ImageSegment | TableSegment} Segment
+ * @typedef {{ kind: 'code', segments: Segment[] }} CodeSegment
+ * @typedef {TextSegment | MathSegment | ImageSegment | TableSegment | CodeSegment} Segment
  * @typedef {{ segments: Segment[], richHtml: string }} ExtractedSelection
  */
 
@@ -22,9 +23,9 @@ const MATH_TWIN_SELECTOR = [
   '.MathJax_Preview',
 ].join(', ');
 
-/** Block breaks for prose; `table` is handled as its own segment (see walk). */
+/** Block breaks for prose; `table` and `pre` are their own segments (see walk). */
 const BLOCK_SELECTOR =
-  'p, div, li, ul, ol, h1, h2, h3, h4, h5, h6, blockquote, pre, section, article, br';
+  'p, div, li, ul, ol, h1, h2, h3, h4, h5, h6, blockquote, section, article, br';
 
 /** Survives cleanupText; Notion render turns it into a paragraph break. */
 export const BLOCK_BREAK = '\uE004';
@@ -161,6 +162,13 @@ function walk(node, maths, segments) {
     }
     if (tag === 'table') {
       segments.push(extractTable(node, maths));
+      return;
+    }
+    if (tag === 'pre') {
+      /** @type {Segment[]} */
+      const inner = [];
+      for (const child of node.childNodes) walk(child, maths, inner);
+      segments.push({ kind: 'code', segments: inner });
       return;
     }
     if (node.matches(MATH_TWIN_SELECTOR)) return;

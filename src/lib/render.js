@@ -1,4 +1,9 @@
-import { cleanupText, escapeHtml, plainTextToClipboardHtml } from './cleanup.js';
+import {
+  cleanupSoftLockAndZwsp,
+  cleanupText,
+  escapeHtml,
+  plainTextToClipboardHtml,
+} from './cleanup.js';
 import { BLOCK_BREAK } from './segments.js';
 import { stripEquationTags, wrapLatex } from './delimiters.js';
 
@@ -6,6 +11,7 @@ import { stripEquationTags, wrapLatex } from './delimiters.js';
  * @typedef {import('./segments.js').Segment} Segment
  * @typedef {import('./segments.js').MathSegment} MathSegment
  * @typedef {import('./segments.js').TableSegment} TableSegment
+ * @typedef {import('./segments.js').CodeSegment} CodeSegment
  * @typedef {import('./segments.js').TableCell} TableCell
  * @typedef {import('./segments.js').ExtractedSelection} ExtractedSelection
  * @typedef {import('./settings.js').ClipboardTarget} ClipboardTarget
@@ -19,7 +25,11 @@ const IMAGE_OPEN = '\uE002';
 const IMAGE_CLOSE = '\uE003';
 const TABLE_OPEN = '\uE005';
 const TABLE_CLOSE = '\uE006';
-const TOKEN_RE = /\uE000(\d+)\uE001|\uE002(\d+)\uE003|\uE005(\d+)\uE006/g;
+const CODE_OPEN = '\uE007';
+const CODE_CLOSE = '\uE008';
+const TOKEN_RE =
+  /\uE000(\d+)\uE001|\uE002(\d+)\uE003|\uE005(\d+)\uE006|\uE007(\d+)\uE008/g;
+const BLOCK_TOKEN_SPLIT_RE = /(\uE005\d+\uE006|\uE007\d+\uE008)/;
 
 /**
  * Notion turns `$$tex$$` in pasted plain text into an inline equation.
@@ -46,6 +56,28 @@ function mathText(math, target, delimiterStyle) {
 }
 
 /**
+ * Raw text of a `<pre>` (line breaks kept), formulas as for the target.
+ * @param {CodeSegment} code
+ * @param {ClipboardTarget} target
+ * @param {DelimiterStyle} delimiterStyle
+ * @returns {string}
+ */
+function codeText(code, target, delimiterStyle) {
+  let raw = '';
+  for (const seg of code.segments) {
+    if (seg.kind === 'text') raw += seg.text.replaceAll(BLOCK_BREAK, '\n');
+    else if (seg.kind === 'math') raw += mathText(seg, target, delimiterStyle);
+    else if (seg.kind === 'code') raw += codeText(seg, target, delimiterStyle);
+  }
+  const lines = raw
+    .split(/\r?\n/)
+    .map((line) => cleanupSoftLockAndZwsp(line).replace(/\u00a0/g, ' ').trimEnd());
+  while (lines.length && !lines[0].trim()) lines.shift();
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+  return lines.join('\n');
+}
+
+/**
  * Flatten cell segments to a single plain string (no nested tables).
  * @param {Segment[]} segments
  * @param {ClipboardTarget} target
@@ -57,6 +89,7 @@ function cellPlain(segments, target, delimiterStyle) {
   for (const seg of segments) {
     if (seg.kind === 'text') out += seg.text.replaceAll(BLOCK_BREAK, ' ');
     else if (seg.kind === 'math') out += mathText(seg, target, delimiterStyle);
+    else if (seg.kind === 'code') out += ` ${cellPlain(seg.segments, target, delimiterStyle)} `;
     else if (seg.kind === 'image') {
       if (target === 'notion' && seg.src) out += ` ${seg.src} `;
     }
@@ -123,6 +156,8 @@ function cellHtml(segments, target, delimiterStyle) {
       out += escapeHtml(seg.text.replaceAll(BLOCK_BREAK, ' '));
     } else if (seg.kind === 'math') {
       out += escapeHtml(mathText(seg, target, delimiterStyle));
+    } else if (seg.kind === 'code') {
+      out += cellHtml(seg.segments, target, delimiterStyle);
     } else if (seg.kind === 'image') {
       out += seg.html;
     }
@@ -155,9 +190,13 @@ function tableHtml(table, target, delimiterStyle) {
 /**
  * Prose with token placeholders, cleaned once so soft-lock and whitespace rules
  * see the whole selection.
+ *
+ * Notion flattens everything (blocks become BLOCK_BREAK paragraphs, `<pre>` is
+ * inline prose). Markdown/office keep BLOCK_BREAK so paragraphs survive.
+ *
  * @param {Segment[]} segments
  * @param {ClipboardTarget} target
- * @returns {{ cleaned: string, maths: MathSegment[], images: string[], imageSrcs: string[], tables: TableSegment[] }}
+ * @returns {{ cleaned: string, maths: MathSegment[], images: string[], imageSrcs: string[], tables: TableSegment[], codes: CodeSegment[] }}
  */
 function tokenize(segments, target) {
   /** @type {MathSegment[]} */
@@ -168,8 +207,12 @@ function tokenize(segments, target) {
   const imageSrcs = [];
   /** @type {TableSegment[]} */
   const tables = [];
+  /** @type {CodeSegment[]} */
+  const codes = [];
   let joined = '';
-  for (const seg of segments) {
+
+  /** @param {Segment} seg */
+  const append = (seg) => {
     if (seg.kind === 'text') {
       joined += seg.text;
     } else if (seg.kind === 'math') {
@@ -178,14 +221,24 @@ function tokenize(segments, target) {
     } else if (seg.kind === 'table') {
       joined += `${TABLE_OPEN}${tables.length}${TABLE_CLOSE}`;
       tables.push(seg);
+    } else if (seg.kind === 'code') {
+      if (target === 'notion') {
+        joined += BLOCK_BREAK;
+        for (const inner of seg.segments) append(inner);
+        joined += BLOCK_BREAK;
+      } else {
+        joined += `${BLOCK_BREAK}${CODE_OPEN}${codes.length}${CODE_CLOSE}${BLOCK_BREAK}`;
+        codes.push(seg);
+      }
     } else {
       joined += `${IMAGE_OPEN}${images.length}${IMAGE_CLOSE}`;
       images.push(seg.html);
       imageSrcs.push(seg.src);
     }
-  }
-  const breaks = target === 'notion' ? joined : joined.replaceAll(BLOCK_BREAK, ' ');
-  return { cleaned: cleanupText(breaks), maths, images, imageSrcs, tables };
+  };
+  for (const seg of segments) append(seg);
+
+  return { cleaned: cleanupText(joined), maths, images, imageSrcs, tables, codes };
 }
 
 /**
@@ -209,10 +262,13 @@ function tidyLines(text, keepParagraphs) {
  * @returns {ClipboardPayload | null}
  */
 export function renderSelection(extracted, { target, delimiterStyle = 'dollar' }) {
-  const { cleaned, maths, images, imageSrcs, tables } = tokenize(extracted.segments, target);
+  const { cleaned, maths, images, imageSrcs, tables, codes } = tokenize(
+    extracted.segments,
+    target
+  );
 
-  const plain = tidyLines(
-    cleaned.replace(TOKEN_RE, (_, mathIndex, imageIndex, tableIndex) => {
+  const plainTokens = tidyLines(
+    cleaned.replace(TOKEN_RE, (match, mathIndex, imageIndex, tableIndex, codeIndex) => {
       if (mathIndex !== undefined) {
         return mathText(maths[Number(mathIndex)], target, delimiterStyle);
       }
@@ -223,10 +279,15 @@ export function renderSelection(extracted, { target, delimiterStyle = 'dollar' }
         }
         return `\n${pipeTablePlain(table, target, delimiterStyle)}\n`;
       }
+      if (codeIndex !== undefined) return match; // expanded after tidyLines (keeps indentation)
       const src = target === 'notion' ? imageSrcs[Number(imageIndex)] : '';
       return src ? `\n${src}\n` : '';
     }),
-    target === 'notion'
+    true
+  );
+  const plain = plainTokens.replace(
+    new RegExp(`${CODE_OPEN}(\\d+)${CODE_CLOSE}`, 'g'),
+    (_, index) => `\`\`\`\n${codeText(codes[Number(index)], target, delimiterStyle)}\n\`\`\``
   );
   if (!plain) return null;
 
@@ -235,14 +296,34 @@ export function renderSelection(extracted, { target, delimiterStyle = 'dollar' }
     return { plain, html: extracted.richHtml || plainTextToClipboardHtml(plain) };
   }
 
-  const html = escapeHtml(cleaned).replace(TOKEN_RE, (_, mathIndex, imageIndex, tableIndex) => {
-    if (mathIndex !== undefined) {
-      return escapeHtml(mathText(maths[Number(mathIndex)], target, delimiterStyle));
+  const inline = (chunk) =>
+    escapeHtml(chunk).replace(TOKEN_RE, (_, mathIndex, imageIndex) =>
+      mathIndex !== undefined
+        ? escapeHtml(mathText(maths[Number(mathIndex)], target, delimiterStyle))
+        : images[Number(imageIndex)] || ''
+    );
+
+  /** @type {string[]} */
+  const parts = [];
+  for (const chunk of cleaned.split(BLOCK_BREAK)) {
+    for (const piece of chunk.split(BLOCK_TOKEN_SPLIT_RE)) {
+      const trimmed = piece.trim();
+      if (!trimmed) continue;
+      const table = /^\uE005(\d+)\uE006$/.exec(trimmed);
+      if (table) {
+        parts.push(tableHtml(tables[Number(table[1])], target, delimiterStyle));
+        continue;
+      }
+      const code = /^\uE007(\d+)\uE008$/.exec(trimmed);
+      if (code) {
+        const body = escapeHtml(codeText(codes[Number(code[1])], target, delimiterStyle));
+        parts.push(`<pre><code>${body}</code></pre>`);
+        continue;
+      }
+      parts.push(`<p>${inline(trimmed)}</p>`);
     }
-    if (tableIndex !== undefined) {
-      return tableHtml(tables[Number(tableIndex)], target, delimiterStyle);
-    }
-    return images[Number(imageIndex)] || '';
-  });
+  }
+  const single = parts.length === 1 && parts[0].startsWith('<p>');
+  const html = single ? parts[0].slice(3, -4) : parts.join('');
   return { plain, html };
 }
