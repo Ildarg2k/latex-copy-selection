@@ -960,7 +960,7 @@ ${codeText(codes[Number(index)], target, delimiterStyle)}
   // src/lib/copy-payload.js
   function payloadFromFragment(frag, settings2) {
     return renderSelection(extractSegments(frag), {
-      target: settings2.target,
+      target: "markdown",
       delimiterStyle: settings2.delimiterStyle
     });
   }
@@ -969,7 +969,7 @@ ${codeText(codes[Number(index)], target, delimiterStyle)}
     if (!plain) return null;
     return {
       plain,
-      html: settings2.target === "notion" ? null : plainTextToClipboardHtml(plain)
+      html: plainTextToClipboardHtml(plain)
     };
   }
   function buildCopyPayload(settings2, selection = typeof window !== "undefined" ? window.getSelection() : null) {
@@ -1130,29 +1130,8 @@ ${codeText(codes[Number(index)], target, delimiterStyle)}
   var DEFAULT_SETTINGS = {
     enabled: true,
     delimiterStyle: "dollar",
-    target: "notion",
     allowCopyHosts: []
   };
-  var TARGETS = (
-    /** @type {const} */
-    ["notion", "markdown", "office"]
-  );
-  function normalizeTarget(value, legacyMode) {
-    if (TARGETS.includes(
-      /** @type {ClipboardTarget} */
-      value
-    )) {
-      return (
-        /** @type {ClipboardTarget} */
-        value
-      );
-    }
-    if (value === void 0) {
-      if (legacyMode === "latex") return "markdown";
-      if (legacyMode === "rich") return "office";
-    }
-    return DEFAULT_SETTINGS.target;
-  }
   function normalizeAllowCopyHosts(value) {
     if (!Array.isArray(value)) return [];
     const out = [];
@@ -1180,14 +1159,11 @@ ${codeText(codes[Number(index)], target, delimiterStyle)}
       const raw = await chrome.storage.sync.get([
         "enabled",
         "delimiterStyle",
-        "target",
-        "clipboardMode",
         "allowCopyHosts"
       ]);
       return {
         enabled: raw.enabled !== false,
         delimiterStyle: raw.delimiterStyle === "parens" ? "parens" : "dollar",
-        target: normalizeTarget(raw.target, raw.clipboardMode),
         allowCopyHosts: normalizeAllowCopyHosts(raw.allowCopyHosts)
       };
     } catch {
@@ -1198,7 +1174,7 @@ ${codeText(codes[Number(index)], target, delimiterStyle)}
     if (typeof chrome === "undefined" || !chrome.storage?.onChanged) return;
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== "sync") return;
-      if (!changes.enabled && !changes.delimiterStyle && !changes.target && !changes.allowCopyHosts) {
+      if (!changes.enabled && !changes.delimiterStyle && !changes.allowCopyHosts) {
         return;
       }
       loadSettings().then(cb);
@@ -1283,7 +1259,7 @@ ${codeText(codes[Number(index)], target, delimiterStyle)}
     if (!settings.enabled || !e.clipboardData) return;
     const payload = getLiveCopyPayload(settings, e.target);
     const wrote = payload?.plain ? writeClipboard(e, payload) : false;
-    publishE2eCopyMarker({ target: settings.target, wrote, plain: payload?.plain ?? null });
+    publishE2eCopyMarker({ wrote, plain: payload?.plain ?? null });
     if (wrote) publishSnapshot(payload);
   }
   function onFocusOut(e) {

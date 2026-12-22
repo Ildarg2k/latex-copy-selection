@@ -15,7 +15,7 @@ import { cloneSelectionFragment } from './selection.js';
  */
 export function payloadFromFragment(frag, settings) {
   return renderSelection(extractSegments(frag), {
-    target: settings.target,
+    target: 'markdown',
     delimiterStyle: settings.delimiterStyle,
   });
 }
@@ -31,7 +31,7 @@ export function payloadFromText(raw, settings) {
   if (!plain) return null;
   return {
     plain,
-    html: settings.target === 'notion' ? null : plainTextToClipboardHtml(plain),
+    html: plainTextToClipboardHtml(plain),
   };
 }
 

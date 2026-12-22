@@ -3,29 +3,8 @@
   var DEFAULT_SETTINGS = {
     enabled: true,
     delimiterStyle: "dollar",
-    target: "notion",
     allowCopyHosts: []
   };
-  var TARGETS = (
-    /** @type {const} */
-    ["notion", "markdown", "office"]
-  );
-  function normalizeTarget(value, legacyMode) {
-    if (TARGETS.includes(
-      /** @type {ClipboardTarget} */
-      value
-    )) {
-      return (
-        /** @type {ClipboardTarget} */
-        value
-      );
-    }
-    if (value === void 0) {
-      if (legacyMode === "latex") return "markdown";
-      if (legacyMode === "rich") return "office";
-    }
-    return DEFAULT_SETTINGS.target;
-  }
   function normalizeAllowCopyHosts(value) {
     if (!Array.isArray(value)) return [];
     const out = [];
@@ -53,14 +32,11 @@
       const raw = await chrome.storage.sync.get([
         "enabled",
         "delimiterStyle",
-        "target",
-        "clipboardMode",
         "allowCopyHosts"
       ]);
       return {
         enabled: raw.enabled !== false,
         delimiterStyle: raw.delimiterStyle === "parens" ? "parens" : "dollar",
-        target: normalizeTarget(raw.target, raw.clipboardMode),
         allowCopyHosts: normalizeAllowCopyHosts(raw.allowCopyHosts)
       };
     } catch {
@@ -118,10 +94,9 @@
       await chrome.storage.sync.set({
         enabled: current.enabled,
         delimiterStyle: current.delimiterStyle,
-        target: current.target,
         allowCopyHosts: normalizeAllowCopyHosts(current.allowCopyHosts)
       });
-      await chrome.storage.sync.remove("clipboardMode");
+      await chrome.storage.sync.remove(["clipboardMode", "target"]);
     });
     refreshActiveBadge();
   });

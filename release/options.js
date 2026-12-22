@@ -3,29 +3,8 @@
   var DEFAULT_SETTINGS = {
     enabled: true,
     delimiterStyle: "dollar",
-    target: "notion",
     allowCopyHosts: []
   };
-  var TARGETS = (
-    /** @type {const} */
-    ["notion", "markdown", "office"]
-  );
-  function normalizeTarget(value, legacyMode) {
-    if (TARGETS.includes(
-      /** @type {ClipboardTarget} */
-      value
-    )) {
-      return (
-        /** @type {ClipboardTarget} */
-        value
-      );
-    }
-    if (value === void 0) {
-      if (legacyMode === "latex") return "markdown";
-      if (legacyMode === "rich") return "office";
-    }
-    return DEFAULT_SETTINGS.target;
-  }
   function normalizeAllowCopyHosts(value) {
     if (!Array.isArray(value)) return [];
     const out = [];
@@ -61,14 +40,11 @@
       const raw = await chrome.storage.sync.get([
         "enabled",
         "delimiterStyle",
-        "target",
-        "clipboardMode",
         "allowCopyHosts"
       ]);
       return {
         enabled: raw.enabled !== false,
         delimiterStyle: raw.delimiterStyle === "parens" ? "parens" : "dollar",
-        target: normalizeTarget(raw.target, raw.clipboardMode),
         allowCopyHosts: normalizeAllowCopyHosts(raw.allowCopyHosts)
       };
     } catch {
@@ -208,7 +184,6 @@
     currentHost = hostFromUrl(tab?.url);
     const s = await loadSettings();
     enabledEl.checked = s.enabled;
-    checkRadio("target", s.target);
     checkRadio("delimiterStyle", s.delimiterStyle);
     syncAllowCopyUi(s);
   }
@@ -224,17 +199,6 @@
     await setAllowCopyHost(currentHost, allowCopyEl.checked);
     showSaved();
   });
-  for (const radio of document.querySelectorAll('input[name="target"]')) {
-    radio.addEventListener("change", async (e) => {
-      const t = (
-        /** @type {HTMLInputElement} */
-        e.target
-      );
-      if (!t.checked) return;
-      await saveSettings({ target: normalizeTarget(t.value) });
-      showSaved();
-    });
-  }
   for (const radio of document.querySelectorAll('input[name="delimiterStyle"]')) {
     radio.addEventListener("change", async (e) => {
       const t = (
@@ -255,7 +219,6 @@
   });
   hydrate().catch(() => {
     enabledEl.checked = DEFAULT_SETTINGS.enabled;
-    checkRadio("target", DEFAULT_SETTINGS.target);
     checkRadio("delimiterStyle", DEFAULT_SETTINGS.delimiterStyle);
     syncAllowCopyUi({ ...DEFAULT_SETTINGS, allowCopyHosts: [] });
   });

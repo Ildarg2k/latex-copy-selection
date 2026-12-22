@@ -65,23 +65,24 @@ Settings: `enabled` (Allow Ctrl+C), `target` (`notion` \| `markdown` \| `office`
 | --- | --- |
 | `enabled === false` | No Ctrl+C intercept (browser default; allow-copy may still unlock clipboard events); popup Copy still rewrites |
 | Empty / collapsed selection (and no form-control selection) | No intercept |
-### Targets
+### Clipboard
 
-| Target | `text/plain` | `text/html` |
-| --- | --- | --- |
-| `notion` | Prose + `$$tex$$` per formula; each image as its absolute URL on its own line | **not set** — verified manually: Notion makes inline equations only from markup-free plain text. Markdown markup splits every equation into its own block; HTML (incl. `notion-text-equation-token`) keeps formulas as text |
-| `markdown` | Prose + `$…$` / `$$…$$` or `\(…\)` / `\[…\]`; HTML tables as pipe tables | Escaped prose with the same delimiters; `<img>` and `<table>` kept |
-| `office` | Visible formula text (`O`, `Ω`, `f(n)`); tables as pipe tables | Original selection HTML with MathML for Word / LibreOffice |
+Copy always writes both parts (no destination switch). Legacy stored `target` / `clipboardMode` are ignored and removed on service-worker start.
 
-All targets: soft-lock cleanup, newlines from math chrome collapsed, `\tag` stripped.
+| Part | Contents |
+| --- | --- |
+| `text/plain` | Prose + `$…$` / `$$…$$` or `\(…\)` / `\[…\]`; HTML tables as pipe tables; `<pre>` as a fenced block; Markdown emphasis |
+| `text/html` | `<p>`, `<pre><code>`, `<table>`, `<img>`, inline tags, the same LaTeX delimiters |
+
+Soft-lock cleanup, newlines from math chrome collapsed, `\tag` stripped. Notion may keep formulas as LaTeX text when HTML is present; converting `$$…$$` on paste is not done.
 
 ## Pipeline
 
 ```text
-selection → extractSegments (segments.js) → renderSelection(target) (render.js) → writeClipboard
+selection → extractSegments (segments.js) → renderSelection (markdown) → writeClipboard
 ```
 
-1. Clone selection → `DocumentFragment`; `richHtml` kept for `office`.
+1. Clone selection → `DocumentFragment`.
 2. `collectMathHits` (non-overlapping roots):
    - KaTeX (`.katex` / `.math-tex` + `application/x-tex` annotation)
    - MathJax v2/v3 (`script[type^=math/tex]`, `mjx-container`, …)
@@ -90,7 +91,7 @@ selection → extractSegments (segments.js) → renderSelection(target) (render.
    - Gemini / Google XPM: TeX from `data-xpm-latex`, replace root `[data-xpm-copy-root]`
    - KaTeX `annotation` TeX passes through `normalizeAnnotationTex`: strip zero-width anti-copy chars (U+200B–200D, U+2060, BOM), restore `\,` / `\:` / `\;` when KaTeX stored Unicode thin/medium/thick spaces after `\`, then collapse only ASCII newlines/tabs/runs of ordinary spaces.
 3. Each hit becomes one `math` segment `{ tex, visible, display }`; `visible` is the rendered text without `.katex-mathml` / assistive MathML / `annotation`. Prose becomes `text`, `<img>` becomes `image`, `<table>` becomes `table` (rows of cells with nested segments). The MathML twin never enters prose, so nothing is deduplicated afterwards.
-4. `renderSelection` maps segments to `{ plain, html | null }` for the target. Markdown/office: tables → pipe table in plain + real `<table>` in HTML (office still prefers original `richHtml`). Notion: tables stay flattened (space-joined cells), unchanged. Markdown/office keep `BLOCK_BREAK` between blocks (blank lines in plain, `<p>` in HTML); `<pre>` is a `code` segment (fenced block / `<pre><code>`, indentation kept). Notion treats `code` as inline prose as before. Inline formatting (`strong/b`, `em/i`, `sub`, `sup`, `u`, `s/del`, `code`) is carried as private-use marker pairs (`FORMAT_MARKS` in `segments.js`) inside text segments; markdown renders them as tags / Markdown emphasis, every other target strips them.
+4. `renderSelection` maps segments to `{ plain, html }`: tables → pipe table in plain + real `<table>` in HTML; `BLOCK_BREAK` becomes blank lines in plain and `<p>` in HTML; `<pre>` is a `code` segment (fenced block / `<pre><code>`, indentation kept). Inline formatting (`strong/b`, `em/i`, `sub`, `sup`, `u`, `s/del`, `code`) is carried as private-use marker pairs (`FORMAT_MARKS` in `segments.js`) inside text segments and rendered as tags / Markdown emphasis.
 
 New popular sources: prefer TeX-in-DOM (`data-*` / annotation / script) with a fixture + hit finder. Avoid site-specific `clipboard.write` hooks unless selection extract is impossible.
 

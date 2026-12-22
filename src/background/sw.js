@@ -68,10 +68,9 @@ chrome.runtime.onInstalled.addListener(() => {
     await chrome.storage.sync.set({
       enabled: current.enabled,
       delimiterStyle: current.delimiterStyle,
-      target: current.target,
       allowCopyHosts: normalizeAllowCopyHosts(current.allowCopyHosts),
     });
-    await chrome.storage.sync.remove('clipboardMode');
+    await chrome.storage.sync.remove(['clipboardMode', 'target']);
   });
   refreshActiveBadge();
 });

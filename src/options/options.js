@@ -2,7 +2,6 @@ import {
   DEFAULT_SETTINGS,
   isAllowCopyHost,
   loadSettings,
-  normalizeTarget,
   saveSettings,
   setAllowCopyHost,
 } from '../lib/settings.js';
@@ -137,7 +136,6 @@ async function hydrate() {
   currentHost = hostFromUrl(tab?.url);
   const s = await loadSettings();
   enabledEl.checked = s.enabled;
-  checkRadio('target', s.target);
   checkRadio('delimiterStyle', s.delimiterStyle);
   syncAllowCopyUi(s);
 }
@@ -156,14 +154,6 @@ allowCopyEl.addEventListener('change', async () => {
   showSaved();
 });
 
-for (const radio of document.querySelectorAll('input[name="target"]')) {
-  radio.addEventListener('change', async (e) => {
-    const t = /** @type {HTMLInputElement} */ (e.target);
-    if (!t.checked) return;
-    await saveSettings({ target: normalizeTarget(t.value) });
-    showSaved();
-  });
-}
 
 for (const radio of document.querySelectorAll('input[name="delimiterStyle"]')) {
   radio.addEventListener('change', async (e) => {
@@ -184,7 +174,6 @@ copyBtn.addEventListener('click', () => {
 
 hydrate().catch(() => {
   enabledEl.checked = DEFAULT_SETTINGS.enabled;
-  checkRadio('target', DEFAULT_SETTINGS.target);
   checkRadio('delimiterStyle', DEFAULT_SETTINGS.delimiterStyle);
   syncAllowCopyUi({ ...DEFAULT_SETTINGS, allowCopyHosts: [] });
 });

@@ -192,7 +192,7 @@ describe('copy session writers / readers (selection-first)', () => {
     expect(commitSelection(settings)?.plain).toContain('hello');
   });
 
-  it('notion target: DOM snapshot carries plain only', () => {
+  it('legacy notion preference no longer discards HTML', () => {
     const prose = document.createElement('p');
     prose.textContent = 'hello world';
     document.body.appendChild(prose);
@@ -201,6 +201,6 @@ describe('copy session writers / readers (selection-first)', () => {
     window.getSelection()?.removeAllRanges();
     window.getSelection()?.addRange(range);
     const snap = commitDom({ ...settings, target: 'notion' });
-    expect(snap).toMatchObject({ plain: 'hello world', html: null });
+    expect(snap).toMatchObject({ plain: 'hello world', html: 'hello world' });
   });
 });

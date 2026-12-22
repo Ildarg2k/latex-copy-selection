@@ -155,27 +155,8 @@ async function runWithExtension(url) {
     const extensionId = new URL(worker.url()).host;
     const page = context.pages()[0] || (await context.newPage());
 
-    /** @param {string} target */
-    const setTarget = async (target) => {
-      await worker.evaluate((t) => chrome.storage.sync.set({ target: t }), target);
-      await page.goto(url);
-    };
-
-    await setTarget('notion');
-    const notion = await copyWithKeyboard(page);
-    console.log('\n=== notion ===\n' + notion.plain);
-    check('notion: copy handler wrote the clipboard', Boolean(notion.marker?.includes('"wrote":true')), String(notion.marker));
-    check('notion: no text/html', !notion.types.includes('text/html'), notion.types.join(', '));
-    check(
-      'notion: $$tex$$ for every formula',
-      notion.plain.includes('$$O$$-большое') &&
-        notion.plain.includes('$$\\Omega$$-большое') &&
-        notion.plain.includes('$$f(n)$$'),
-      notion.plain
-    );
-    check('notion: no MathML twin', !MATH_ALPHANUMERIC.test(notion.plain));
-
-    await setTarget('markdown');
+    await worker.evaluate(() => chrome.storage.sync.set({ target: 'notion' }));
+    await page.goto(url);
     const markdown = await copyWithKeyboard(page);
     console.log('\n=== markdown ===\n' + markdown.plain);
     check(
@@ -185,17 +166,19 @@ async function runWithExtension(url) {
     );
     check('markdown: html without KaTeX trees', !markdown.html.includes('katex'), markdown.html);
 
-    await setTarget('office');
-    const office = await copyWithKeyboard(page);
-    console.log('\n=== office ===\n' + office.plain);
-    check(
-      'office: visible text once',
-      office.plain.includes('нотации O-большое') && office.plain.includes('Функция f(n) есть'),
-      office.plain
-    );
-    check('office: rich html keeps MathML', office.html.includes('katex-mathml'));
-
-    await setTarget('notion');
+    check('HTML and plain', markdown.types.includes('text/html') && !MATH_ALPHANUMERIC.test(markdown.plain));
+    await page.evaluate(() => {
+      const box = document.createElement('div');
+      box.contentEditable = 'true';
+      box.id = 'paste-test';
+      document.body.append(box);
+      box.focus();
+    });
+    const box = page.locator('#paste-test');
+    await page.keyboard.press('Control+V');
+    check('paste', (await box.innerText()).includes('$f(n)$'));
+    await page.keyboard.press('Control+Z');
+    check('undo', !(await box.innerText()).trim());
     await selectProse(page);
     await page.waitForTimeout(500);
     const popup = await context.newPage();
@@ -207,7 +190,7 @@ async function runWithExtension(url) {
     console.log('\n=== popup copy (page with iframe) ===\n' + JSON.stringify(fromPopup));
     check(
       'popup: copies the main-document selection, not the iframe',
-      Boolean(fromPopup?.ok && fromPopup.plain?.includes('$$O$$')),
+      Boolean(fromPopup?.ok && fromPopup.plain?.includes('$O$')),
       JSON.stringify(fromPopup)
     );
     await popup.close();

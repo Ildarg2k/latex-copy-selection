@@ -37,10 +37,9 @@ Click the extension icon for the popup:
 - **Copy selection** — copy the current selection (always available; closes popup on success)
 - **Allow copy on this site** — unlock selection / right-click on this hostname (like [Allow Copy +](https://chromewebstore.google.com/detail/allow-copy-+/ajhbdcgfhlhhmocddefknjjkejcfpbnj)); also lets you copy values from disabled text/number fields (e.g. Stepik quiz answers). Green `ON` badge when active. Not for Canvas / Google Docs.
 - **Allow Ctrl+C** — when on, Ctrl+C / Cmd+C puts the selection on the clipboard the same way as the button; when off, keyboard copy is the browser default
-- **Clipboard target**
-  - **Markdown / LaTeX** (default) — selection as `$...$` prose in both plain and HTML clipboard parts (images in the selection are kept in HTML)
-  - **Rich / Office** — no LaTeX rewrite; original selection HTML (LibreOffice / Word-like), still without site injection
 - **Delimiter style** — `$...$` / `$$...$$` (default) or `\(...\)` / `\[...\]`
+
+Copy always writes both `text/plain` and `text/html` (paragraphs, code, tables, inline formatting, LaTeX). There is no Notion / Markdown / Office switch.
 
 ## Supported sources (v1)
 
@@ -60,11 +59,13 @@ Extra cleanup: Stepik soft-lock fragments; empty NBSP wrappers; `\tag{…}` / `\
 
 KaTeX annotations sometimes encode thin spaces as `\` + Unicode space; **1.3.3+** restores `\,` / `\:` / `\;` so clipboard TeX matches Stepik source (e.g. `$0\,^\circ \textrm{C}$`). Paste targets that do not implement `\,` may still mis-render — that is a destination-editor issue, not a copy bug.
 
-**1.4.3+:** Markdown copy keeps inline formatting: bold, italic, sub/sup, underline, strike, inline code (`<strong>` etc. in HTML, `**` / `*` / `` ` `` / `~~` in plain). Notion and Office plain text drop the formatting as before.
+**1.4.4+:** clipboard format is automatic. Copy always keeps HTML structure (paragraphs, code, tables, formatting) plus LaTeX in both clipboard parts. The Notion / Markdown / Office radios are gone.
 
-**1.4.2+:** Markdown/Office copy keeps paragraph structure (`<p>` blocks in HTML, blank lines in plain text) and `<pre>` as a code block (` ``` ` in plain, `<pre><code>` in HTML). Notion unchanged.
+**1.4.3+:** Markdown copy keeps inline formatting: bold, italic, sub/sup, underline, strike, inline code (`<strong>` etc. in HTML, `**` / `*` / `` ` `` / `~~` in plain).
 
-**1.4.1+:** strips zero-width anti-copy characters (U+200C and friends) inside KaTeX annotations (e.g. codege.ru splitting `\rightarrow`), and keeps HTML `<table>` structure in Markdown/Office clipboard (pipe table in plain text; Notion still flattens).
+**1.4.2+:** copy keeps paragraph structure (`<p>` blocks in HTML, blank lines in plain text) and `<pre>` as a code block (` ``` ` in plain, `<pre><code>` in HTML).
+
+**1.4.1+:** strips zero-width anti-copy characters (U+200C and friends) inside KaTeX annotations (e.g. codege.ru splitting `\rightarrow`), and keeps HTML `<table>` structure (pipe table in plain text).
 
 ## Docs
 

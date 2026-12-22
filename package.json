@@ -1,6 +1,6 @@
 {
   "name": "latex-copy-selection",
-  "version": "1.4.3",
+  "version": "1.4.4",
   "private": true,
   "description": "Chrome MV3 extension: copy selections with KaTeX/MathJax as portable LaTeX",
   "type": "module",

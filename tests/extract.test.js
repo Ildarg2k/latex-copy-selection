@@ -5,7 +5,6 @@ import { normalizeAnnotationTex } from '../src/lib/sources/katex.js';
 import {
   isAllowCopyHost,
   normalizeAllowCopyHosts,
-  normalizeTarget,
   withAllowCopyHost,
 } from '../src/lib/settings.js';
 import { fixtureFragment, render } from './helpers.js';
@@ -248,14 +247,7 @@ describe('cleanup', () => {
 });
 
 describe('settings', () => {
-  it('normalizes target and migrates the old clipboardMode', () => {
-    expect(normalizeTarget('notion')).toBe('notion');
-    expect(normalizeTarget('office')).toBe('office');
-    expect(normalizeTarget(undefined, 'latex')).toBe('markdown');
-    expect(normalizeTarget(undefined, 'rich')).toBe('office');
-    expect(normalizeTarget('nope')).toBe('notion');
-    expect(normalizeTarget(undefined, undefined)).toBe('notion');
-  });
+
 
   it('normalizes hosts and checks membership', () => {
     expect(normalizeAllowCopyHosts([' Example.COM ', 'example.com', 1, ''])).toEqual([

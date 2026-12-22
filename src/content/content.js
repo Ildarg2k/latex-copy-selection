@@ -142,7 +142,7 @@ function onCopy(e) {
   if (!settings.enabled || !e.clipboardData) return;
   const payload = getLiveCopyPayload(settings, e.target);
   const wrote = payload?.plain ? writeClipboard(e, payload) : false;
-  publishE2eCopyMarker({ target: settings.target, wrote, plain: payload?.plain ?? null });
+  publishE2eCopyMarker({ wrote, plain: payload?.plain ?? null });
   if (wrote) publishSnapshot(payload);
 }
 
