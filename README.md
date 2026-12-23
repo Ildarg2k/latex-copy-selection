@@ -59,6 +59,8 @@ Extra cleanup: Stepik soft-lock fragments; empty NBSP wrappers; `\tag{…}` / `\
 
 KaTeX annotations sometimes encode thin spaces as `\` + Unicode space; **1.3.3+** restores `\,` / `\:` / `\;` so clipboard TeX matches Stepik source (e.g. `$0\,^\circ \textrm{C}$`). Paste targets that do not implement `\,` may still mis-render — that is a destination-editor issue, not a copy bug.
 
+**1.4.5+:** code keeps line breaks and indentation. A selection inside a code block pastes as bare code (no Markdown fences); text selected in an input/textarea (including hidden ones used by sites' copy buttons) is copied verbatim.
+
 **1.4.4+:** clipboard format is automatic. Copy always keeps HTML structure (paragraphs, code, tables, formatting) plus LaTeX in both clipboard parts. The Notion / Markdown / Office radios are gone.
 
 **1.4.3+:** Markdown copy keeps inline formatting: bold, italic, sub/sup, underline, strike, inline code (`<strong>` etc. in HTML, `**` / `*` / `` ` `` / `~~` in plain).

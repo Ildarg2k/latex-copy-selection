@@ -1,4 +1,4 @@
-import { buildCopyPayload, payloadFromText } from './copy-payload.js';
+import { buildCopyPayload, payloadFromField } from './copy-payload.js';
 import {
   getFormControlCopyText,
   isTextField,
@@ -50,7 +50,7 @@ export function readLiveFieldPayload(settings, eventTarget = null) {
     eventTarget
   );
   if (!raw) return null;
-  return makeSnapshot(payloadFromText(raw, settings), 'field');
+  return makeSnapshot(payloadFromField(raw), 'field');
 }
 
 /**
@@ -115,7 +115,7 @@ export function commitSelection(settings, eventTarget = null) {
  */
 export function commitField(settings, target) {
   if (!isTextField(target)) return null;
-  const snap = makeSnapshot(payloadFromText(textFromField(target), settings), 'field');
+  const snap = makeSnapshot(payloadFromField(textFromField(target)), 'field');
   if (!snap) return null;
   return store(snap);
 }

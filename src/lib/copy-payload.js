@@ -21,7 +21,17 @@ export function payloadFromFragment(frag, settings) {
 }
 
 /**
- * Plain text that did not come from a DOM range (form fields, empty clones).
+ * Form control selection: verbatim (line breaks and indentation kept), plain only.
+ * Sites' "copy code" buttons also go through here via a hidden textarea.
+ * @param {string} raw
+ * @returns {ClipboardPayload | null}
+ */
+export function payloadFromField(raw) {
+  return raw ? { plain: raw, html: null } : null;
+}
+
+/**
+ * Plain text that did not come from a DOM range (empty clones).
  * @param {string} raw
  * @param {ExtensionSettings} settings
  * @returns {ClipboardPayload | null}

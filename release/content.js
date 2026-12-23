@@ -541,9 +541,27 @@ html, body, *, *::before, *::after {
     }
     const frag = document.createDocumentFragment();
     for (let i = 0; i < selection.rangeCount; i++) {
-      frag.appendChild(selection.getRangeAt(i).cloneContents());
+      const range = selection.getRangeAt(i);
+      const contents = range.cloneContents();
+      if (isInsideCodeBlock(range)) {
+        const pre = document.createElement("pre");
+        pre.appendChild(contents);
+        frag.appendChild(pre);
+      } else {
+        frag.appendChild(contents);
+      }
     }
     return frag;
+  }
+  function isInsideCodeBlock(range) {
+    const node = range.commonAncestorContainer;
+    const el = node instanceof Element ? node : node.parentElement;
+    if (!el) return false;
+    if (el.closest("pre")) return true;
+    const code = el.closest("code");
+    return Boolean(
+      code && range.toString().includes("\n") && getComputedStyle(code).whiteSpace.startsWith("pre")
+    );
   }
   function serializeRichHtml(frag) {
     cleanupTextNodesInPlace(frag);
@@ -918,11 +936,11 @@ ${src}
       }),
       true
     );
+    const codeOnly = new RegExp(`^${CODE_OPEN}\\d+${CODE_CLOSE}$`).test(plainTokens);
+    const fence = codeOnly ? ["", ""] : ["```\n", "\n```"];
     const plain = marksToMarkdown(plainTokens).replace(
       new RegExp(`${CODE_OPEN}(\\d+)${CODE_CLOSE}`, "g"),
-      (_, index) => `\`\`\`
-${codeText(codes[Number(index)], target, delimiterStyle)}
-\`\`\``
+      (_, index) => `${fence[0]}${codeText(codes[Number(index)], target, delimiterStyle)}${fence[1]}`
     );
     if (!plain) return null;
     if (target === "notion") return { plain, html: null };
@@ -963,6 +981,9 @@ ${codeText(codes[Number(index)], target, delimiterStyle)}
       target: "markdown",
       delimiterStyle: settings2.delimiterStyle
     });
+  }
+  function payloadFromField(raw) {
+    return raw ? { plain: raw, html: null } : null;
   }
   function payloadFromText(raw, settings2) {
     const plain = cleanupText(raw);
@@ -1089,7 +1110,7 @@ ${codeText(codes[Number(index)], target, delimiterStyle)}
       eventTarget
     );
     if (!raw) return null;
-    return makeSnapshot(payloadFromText(raw, settings2), "field");
+    return makeSnapshot(payloadFromField(raw), "field");
   }
   function readLiveDomPayload(settings2) {
     const sel = typeof window !== "undefined" ? window.getSelection?.() ?? null : null;

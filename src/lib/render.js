@@ -307,9 +307,13 @@ export function renderSelection(extracted, { target, delimiterStyle = 'dollar' }
     }),
     true
   );
+  // A selection that is nothing but code pastes as code, without Markdown fences.
+  const codeOnly = new RegExp(`^${CODE_OPEN}\\d+${CODE_CLOSE}$`).test(plainTokens);
+  const fence = codeOnly ? ['', ''] : ['```\n', '\n```'];
   const plain = marksToMarkdown(plainTokens).replace(
     new RegExp(`${CODE_OPEN}(\\d+)${CODE_CLOSE}`, 'g'),
-    (_, index) => `\`\`\`\n${codeText(codes[Number(index)], target, delimiterStyle)}\n\`\`\``
+    (_, index) =>
+      `${fence[0]}${codeText(codes[Number(index)], target, delimiterStyle)}${fence[1]}`
   );
   if (!plain) return null;
 

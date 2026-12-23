@@ -179,6 +179,20 @@ async function runWithExtension(url) {
     check('paste', (await box.innerText()).includes('$f(n)$'));
     await page.keyboard.press('Control+Z');
     check('undo', !(await box.innerText()).trim());
+
+    const code = 'def f(n):\n    if n:\n\n        return n';
+    await page.evaluate((text) => {
+      const pre = document.createElement('pre');
+      const el = document.createElement('code');
+      el.textContent = text;
+      pre.append(el);
+      document.body.append(pre);
+      document.activeElement?.blur();
+      getSelection().selectAllChildren(el);
+    }, code);
+    await page.keyboard.press('Control+C');
+    const clip = await page.evaluate(() => navigator.clipboard.readText());
+    check('code: Ctrl+C keeps lines and indentation', clip.replace(/\r\n/g, '\n') === code, JSON.stringify(clip));
     await selectProse(page);
     await page.waitForTimeout(500);
     const popup = await context.newPage();
