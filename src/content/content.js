@@ -12,6 +12,7 @@ import {
   textFromField,
 } from '../lib/form-copy.js';
 import { startFormFieldUnlock } from '../lib/form-unlock.js';
+import { installNotionPaste } from '../lib/notion-paste.js';
 import {
   DEFAULT_SETTINGS,
   isAllowCopyHost,
@@ -106,8 +107,8 @@ watchSettings((s) => {
 });
 
 /**
- * Only the formats we set reach the clipboard: no `text/html` means Notion
- * reads the plain `$$...$$` and builds equations.
+ * Copy writes the formats we set. On web Notion, pasted `$...$` is converted
+ * after the paste; see notion-paste.js.
  * @param {ClipboardEvent} e
  * @param {{ plain: string, html: string | null }} payload
  * @returns {boolean}
@@ -189,6 +190,8 @@ function onKeyUp(e) {
 function onSelectionChange() {
   scheduleSelectionChange();
 }
+
+installNotionPaste();
 
 window.addEventListener('copy', onCopy, true);
 document.addEventListener('focusout', onFocusOut, true);

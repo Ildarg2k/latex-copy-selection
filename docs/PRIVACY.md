@@ -31,6 +31,7 @@ When you press Copy and the extension is enabled in **Markdown / LaTeX** mode:
 1. A content script on the current page inspects the **DOM of your current selection**.
 2. If KaTeX / MathJax / MathML / `data-*` TeX sources are found, it rewrites clipboard payloads **locally**.
 3. Clipboard contents stay on your device / OS clipboard. The extension does not send selections to a server.
+4. On web Notion, after you paste text that contains LaTeX delimiters, the content script rewrites only that pasted fragment into Notion equations, locally.
 
 In **Rich / Office** mode, or when **Allow Ctrl+C** is off (keyboard only), the extension does not rewrite keyboard copy. The popup **Copy selection** button still builds a local clipboard payload from the current selection.
 

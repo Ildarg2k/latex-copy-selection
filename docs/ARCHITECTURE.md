@@ -74,7 +74,9 @@ Copy always writes both parts (no destination switch). Legacy stored `target` / 
 | `text/plain` | Prose + `$…$` / `$$…$$` or `\(…\)` / `\[…\]`; HTML tables as pipe tables; `<pre>` as a fenced block; Markdown emphasis |
 | `text/html` | `<p>`, `<pre><code>`, `<table>`, `<img>`, inline tags, the same LaTeX delimiters |
 
-Soft-lock cleanup, newlines from math chrome collapsed, `\tag` stripped. Notion may keep formulas as LaTeX text when HTML is present; converting `$$…$$` on paste is not done.
+Soft-lock cleanup, newlines from math chrome collapsed, `\tag` stripped.
+
+**Web Notion paste** ([`src/lib/notion-paste.js`](../src/lib/notion-paste.js)): copy stays Markdown. On `notion.so` / `notion.com` / `app.notion.com` / `notion.site`, after a paste whose plain text contains `$…$` / `$$…$$` / `\(…\)` / `\[…\]`, the content script converts only the pasted text nodes into Notion equations (`$$tex$$` for inline, `/math` for display). Code, currency, and already rendered equations are skipped. The Notion desktop app is out of reach.
 
 ## Pipeline
 
@@ -118,4 +120,4 @@ reference/     historical egeok bookmarklet (CDN; not used by extension)
 
 ## Explicit non-goals
 
-Notion / Google Docs OMML, PDF OCR, Firefox packaging, hover-click single-formula UX, server-side fetch of helpers.
+Google Docs OMML, Notion desktop app, PDF OCR, Firefox packaging, hover-click single-formula UX, server-side fetch of helpers.

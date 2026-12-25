@@ -26,7 +26,7 @@ npm run build   # writes dist/ and packs release/
 1. Open any page that renders math with KaTeX, MathJax, Gemini/Google XPM, or TeX-bearing `data-*` attributes.
 2. Select text that includes formulas.
 3. Copy with the extension popup **Copy selection** button, or **Ctrl+C** / **Cmd+C**.
-4. Paste elsewhere — formulas appear as LaTeX delimiters.
+4. Paste elsewhere — formulas appear as LaTeX delimiters. In web Notion (`notion.so`, `notion.com`, `app.notion.com`) the pasted `$...$` / `$$...$$` become Notion equations. The Notion desktop app is not covered.
 
 If the selection has no recognized math, cleaned selection text is still copied (both popup and Ctrl+C) so sites cannot append attribution tails.
 
@@ -58,6 +58,8 @@ Works on **most sites that keep TeX source in the DOM**. Image-only or fully str
 Extra cleanup: Stepik soft-lock fragments; empty NBSP wrappers; `\tag{…}` / `\tag*{…}` stripped from copied TeX (notes-friendly).
 
 KaTeX annotations sometimes encode thin spaces as `\` + Unicode space; **1.3.3+** restores `\,` / `\:` / `\;` so clipboard TeX matches Stepik source (e.g. `$0\,^\circ \textrm{C}$`). Paste targets that do not implement `\,` may still mis-render — that is a destination-editor issue, not a copy bug.
+
+**1.4.6+:** after paste into web Notion, `$...$` / `$$...$$` in the pasted fragment become native equations. Copy itself stays Markdown.
 
 **1.4.5+:** code keeps line breaks and indentation. A selection inside a code block pastes as bare code (no Markdown fences); text selected in an input/textarea (including hidden ones used by sites' copy buttons) is copied verbatim.
 
@@ -97,8 +99,11 @@ See **[docs/PRIVACY.md](docs/PRIVACY.md)** for the full policy. Short version:
 
 ## FAQ
 
-**Why doesn’t Notion / Google Docs work?**  
-Those editors keep equations in proprietary formats (out of MVP). This extension targets web pages that expose TeX in the DOM (KaTeX/MathJax/data attributes).
+**Why doesn’t Google Docs work?**  
+Docs keeps equations in a proprietary format (out of MVP). This extension targets web pages that expose TeX in the DOM (KaTeX/MathJax/data attributes).
+
+**Notion?**  
+Copy stays Markdown (`$...$` / `$$...$$`). Paste into **web** Notion, and the extension turns the pasted formulas into Notion equations. The Windows/desktop Notion app cannot be reached by the extension, so formulas stay as source there.
 
 **Nothing changed when I copied.**  
 Either the selection had no recognized math, the page doesn’t store TeX source, or **Allow Ctrl+C** is off (popup **Copy selection** still works). For locked pages / disabled answer fields, turn on **Allow copy on this site**.
@@ -124,10 +129,10 @@ MIT — see [LICENSE](LICENSE).
 ### RU (кратко)
 
 Выделите текст с формулами → **Ctrl+C** → вставьте в Obsidian / Markdown / Overleaf. Формулы станут `$...$` / `$$...$$`.  
-Для LibreOffice: в Options выберите **Rich / Office** (или выключите расширение).  
+В веб-Notion после вставки эти формулы становятся уравнениями Notion. Приложение Notion для Windows расширение не видит.  
 Установка: Load unpacked папки `release/`.  
 Публикация в Chrome Web Store: [docs/CHROME_WEB_STORE.md](docs/CHROME_WEB_STORE.md). Политика конфиденциальности: [docs/PRIVACY.md](docs/PRIVACY.md).  
-Notion / Docs — вне MVP.
+Google Docs — вне MVP.
 
 ## Reference
 

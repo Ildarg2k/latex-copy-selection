@@ -1147,6 +1147,301 @@ ${src}
     return memorySnapshot;
   }
 
+  // src/lib/notion-math.js
+  function isNotionHost(host) {
+    const h = String(host || "").trim().toLowerCase().replace(/\.$/, "");
+    if (!h) return false;
+    return h === "notion.so" || h.endsWith(".notion.so") || h === "notion.com" || h.endsWith(".notion.com") || h.endsWith(".notion.site");
+  }
+  function codeSpans(text) {
+    const spans = [];
+    for (const re of [/```[\s\S]*?```/g, /`[^`\n]*`/g]) {
+      re.lastIndex = 0;
+      let m = re.exec(text);
+      while (m) {
+        const start = m.index;
+        const end = start + m[0].length;
+        if (!spans.some((s) => start >= s.start && start < s.end)) {
+          spans.push({ start, end });
+        }
+        m = re.exec(text);
+      }
+    }
+    return spans;
+  }
+  function findToken(text, from, token, spans) {
+    let j = from;
+    while (j < text.length) {
+      const span = spans.find((s) => j >= s.start && j < s.end);
+      if (span) {
+        j = span.end;
+        continue;
+      }
+      if (text.startsWith(token, j) && text[j - 1] !== "\\") return j;
+      j += 1;
+    }
+    return -1;
+  }
+  function findMathInText(text) {
+    const src = String(text ?? "");
+    const spans = codeSpans(src);
+    const out = [];
+    let i = 0;
+    while (i < src.length) {
+      const span = spans.find((s) => i >= s.start && i < s.end);
+      if (span) {
+        i = span.end;
+        continue;
+      }
+      if (src.startsWith("$$", i) && src[i - 1] !== "\\") {
+        const close = findToken(src, i + 2, "$$", spans);
+        const tex = close === -1 ? "" : src.slice(i + 2, close).trim();
+        if (close !== -1 && tex && !src.slice(i, close).includes("```")) {
+          out.push({ start: i, end: close + 2, tex, display: true, raw: src.slice(i, close + 2) });
+          i = close + 2;
+          continue;
+        }
+      }
+      if (src.startsWith("\\[", i)) {
+        const close = findToken(src, i + 2, "\\]", spans);
+        const tex = close === -1 ? "" : src.slice(i + 2, close).trim();
+        if (close !== -1 && tex) {
+          out.push({ start: i, end: close + 2, tex, display: true, raw: src.slice(i, close + 2) });
+          i = close + 2;
+          continue;
+        }
+      }
+      if (src.startsWith("\\(", i)) {
+        const close = findToken(src, i + 2, "\\)", spans);
+        const tex = close === -1 ? "" : src.slice(i + 2, close).trim();
+        if (close !== -1 && tex && !src.slice(i + 2, close).includes("\n")) {
+          out.push({ start: i, end: close + 2, tex, display: false, raw: src.slice(i, close + 2) });
+          i = close + 2;
+          continue;
+        }
+      }
+      if (src[i] === "$" && src[i - 1] !== "\\" && !/\d/.test(src[i + 1] || "")) {
+        const close = findToken(src, i + 1, "$", spans);
+        if (close !== -1 && !src.slice(i + 1, close).includes("\n") && src[close - 1] !== "\\") {
+          const tex = src.slice(i + 1, close).trim();
+          if (tex && !/^\d[\d.,]*$/.test(tex)) {
+            out.push({ start: i, end: close + 1, tex, display: false, raw: src.slice(i, close + 1) });
+            i = close + 1;
+            continue;
+          }
+        }
+      }
+      i += 1;
+    }
+    return out;
+  }
+  function textHasConvertibleMath(text) {
+    return findMathInText(text).length > 0;
+  }
+  function locateIndex(lengths, index) {
+    let pos = 0;
+    for (let part2 = 0; part2 < lengths.length; part2 += 1) {
+      const len = lengths[part2];
+      if (index <= pos + len) return { part: part2, offset: index - pos };
+      pos += len;
+    }
+    const part = Math.max(0, lengths.length - 1);
+    return { part, offset: lengths[part] || 0 };
+  }
+  function locateMathParts(parts) {
+    const lengths = parts.map((part) => part.length);
+    return findMathInText(parts.join("")).map((span) => {
+      const start = locateIndex(lengths, span.start);
+      const end = locateIndex(lengths, span.end);
+      return {
+        ...span,
+        startPart: start.part,
+        startOffset: start.offset,
+        endPart: end.part,
+        endOffset: end.offset
+      };
+    });
+  }
+
+  // src/lib/notion-paste.js
+  var SKIP = ".notion-code-block, .notion-equation-block, .notion-text-equation-token, pre, code";
+  var EDITABLE = '[contenteditable="true"], [data-content-editable-leaf="true"]';
+  var SETTLE_MS = 350;
+  var GIVE_UP_MS = 2e3;
+  var MAX_STEPS = 40;
+  var busy = false;
+  function delay(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+  function isConvertibleText(node) {
+    const el = node.parentElement;
+    if (!el || el.closest(SKIP)) return false;
+    return !!(el.closest(EDITABLE) || el.closest(".notion-page-content"));
+  }
+  function textPieces(root) {
+    const pieces = [];
+    const scope = root.nodeType === Node.TEXT_NODE ? root.parentElement : root;
+    if (!scope) return pieces;
+    const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+    let node = walker.nextNode();
+    while (node) {
+      if (isConvertibleText(node)) pieces.push(
+        /** @type {Text} */
+        node
+      );
+      node = walker.nextNode();
+    }
+    return pieces;
+  }
+  function selectLocated(pieces, located) {
+    const start = pieces[located.startPart];
+    const end = pieces[located.endPart];
+    if (!start || !end) return "";
+    const range = document.createRange();
+    range.setStart(start, located.startOffset);
+    range.setEnd(end, located.endOffset);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    return selection?.toString() || "";
+  }
+  function dispatchKey(key, opts = {}) {
+    const target = document.activeElement || document.body;
+    target.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key,
+        keyCode: opts.keyCode || 0,
+        which: opts.keyCode || 0,
+        bubbles: true,
+        cancelable: true
+      })
+    );
+  }
+  function clickDone() {
+    const buttons = document.querySelectorAll('[role="button"]');
+    for (const button of buttons) {
+      const label = (button.textContent || "").trim();
+      if (label === "Done" || label === "\u0413\u043E\u0442\u043E\u0432\u043E") {
+        button.click();
+        return true;
+      }
+    }
+    return false;
+  }
+  async function applyLocated(pieces, located) {
+    const selected = selectLocated(pieces, located).replace(/\u00a0/g, " ");
+    if (selected !== located.raw) return false;
+    if (!located.display) {
+      document.execCommand("insertText", false, `$$${located.tex}$$`);
+      await delay(280);
+      return true;
+    }
+    document.execCommand("delete", false);
+    await delay(40);
+    document.execCommand("insertText", false, "/math");
+    await delay(140);
+    dispatchKey("Enter", { keyCode: 13 });
+    await delay(160);
+    document.execCommand("insertText", false, located.tex);
+    await delay(80);
+    if (!clickDone()) dispatchKey("Escape", { keyCode: 27 });
+    await delay(220);
+    return true;
+  }
+  async function convertRoot(root) {
+    if (!root) return;
+    const skipped = /* @__PURE__ */ new Set();
+    for (let step = 0; step < MAX_STEPS; step += 1) {
+      const pieces = textPieces(root).filter((node) => node.isConnected);
+      const located = locateMathParts(pieces.map((node) => node.nodeValue || ""));
+      const hit = located.find(
+        (item) => !skipped.has(`${item.start}:${item.end}:${item.raw}`)
+      );
+      if (!hit) return;
+      const ok = await applyLocated(pieces, hit);
+      if (!ok) skipped.add(`${hit.start}:${hit.end}:${hit.raw}`);
+    }
+  }
+  function collectText(node, seen) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      seen.add(node);
+      return;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return;
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    let next = walker.nextNode();
+    while (next) {
+      seen.add(next);
+      next = walker.nextNode();
+    }
+  }
+  function topElements(elements) {
+    return elements.filter(
+      (el) => !elements.some((other) => other !== el && other.contains(el))
+    );
+  }
+  async function convertTargets(nodes) {
+    if (busy) return;
+    busy = true;
+    try {
+      const elements = [];
+      const texts = [];
+      for (const node of nodes) {
+        if (!node.isConnected) continue;
+        if (node.nodeType === Node.ELEMENT_NODE) elements.push(
+          /** @type {Element} */
+          node
+        );
+        else if (node.nodeType === Node.TEXT_NODE) texts.push(
+          /** @type {Text} */
+          node
+        );
+      }
+      const tops = topElements(elements);
+      for (const el of tops) await convertRoot(el);
+      for (const text of texts) {
+        if (!text.isConnected) continue;
+        if (tops.some((el) => el.contains(text))) continue;
+        await convertRoot(text.parentElement);
+      }
+    } finally {
+      busy = false;
+    }
+  }
+  function onNotionPaste(event) {
+    if (busy) return;
+    const plain = event.clipboardData?.getData("text/plain") || "";
+    if (!textHasConvertibleMath(plain)) return;
+    const root = document.querySelector(".notion-page-content") || document.body;
+    const seen = /* @__PURE__ */ new Set();
+    let settled = false;
+    let timer = null;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      observer3.disconnect();
+      if (timer != null) clearTimeout(timer);
+      clearTimeout(hard);
+      convertTargets([...seen]).catch(() => {
+      });
+    };
+    const observer3 = new MutationObserver((records) => {
+      for (const record of records) {
+        if (record.type === "characterData") seen.add(record.target);
+        for (const node of record.addedNodes) collectText(node, seen);
+      }
+      if (timer != null) clearTimeout(timer);
+      timer = setTimeout(finish, SETTLE_MS);
+    });
+    observer3.observe(root, { subtree: true, childList: true, characterData: true });
+    const hard = setTimeout(finish, GIVE_UP_MS);
+  }
+  function installNotionPaste() {
+    if (typeof document === "undefined" || typeof location === "undefined") return;
+    if (!isNotionHost(location.hostname)) return;
+    document.addEventListener("paste", onNotionPaste, true);
+  }
+
   // src/lib/settings.js
   var DEFAULT_SETTINGS = {
     enabled: true,
@@ -1312,6 +1607,7 @@ ${src}
   function onSelectionChange() {
     scheduleSelectionChange();
   }
+  installNotionPaste();
   window.addEventListener("copy", onCopy, true);
   document.addEventListener("focusout", onFocusOut, true);
   document.addEventListener("mousedown", onMouseDown, true);
